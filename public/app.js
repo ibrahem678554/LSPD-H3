@@ -98,11 +98,6 @@
     trainingOpen: false,
   };
   const LS_TOKEN = 'lspd_admin_token';
-  // ربط ديسكورد إلزامي بنموذج «طلب إنشاء حساب»: الصفحة كلها تعيد تحميل عند الرجوع من موافقة ديسكورد (OAuth2)،
-  // فنحفظ مؤقتاً (قبل التوجيه) أننا بانتظار الرجوع من مسار التسجيل تحديداً (لا مسار ربط حساب مسجّل دخوله أصلاً)،
-  // ونحفظ باقي حقول النموذج (غير كلمة السر — تُكتب من جديد لحماية أكبر) عشان ما يضيع تعبئته.
-  const LS_SIGNUP_WAIT = 'lspd_signup_dc_wait';
-  const LS_SIGNUP_RESULT = 'lspd_signup_dc_result';
   const LS_SIGNUP_DRAFT = 'lspd_signup_draft';
   let rosterScope = false; // الشؤون يحرّرون جداول الأفراد فقط
   const editing = () => S.editing && (S.admin || (S.canSave && rosterScope));
@@ -129,65 +124,8 @@
     S.staff = S.admin || S.perms.has('reports') || S.perms.has('strikes') || S.perms.has('promote');
     S.acad = S.admin || S.perms.has('academy');
     S.trainer = !!(extra && extra.trainer);
-    S.discordUsername = (extra && extra.discordUsername) || '';
-    S.discordLinked = !!(extra && extra.discordLinked);
-    S.discordRequired = !!(extra && extra.discordRequired);
     if (!S.canSave) S.editing = false;
     if (S.in) refreshTrainingOpen(); else S.trainingOpen = false;
-    checkDiscordRequireGate();
-  }
-
-  // ربط الديسكورد إلزامي لأي حساب شخصي (acct) بعد تفعيل البوت بالضبط كما طلب العميل — تظهر شاشة مانعة
-  // (ما تُغلق إلا بالربط أو تسجيل الخروج) لأي حساب شخصي مسجّل دخوله وما ربط ديسكورده بعد، طالما البوت مفعّل.
-  // نعتمد على discordLinked (= عنده discordId فعلياً، حتى لو ضُبط يدوياً من الأدمن بدون اسم مستخدم ديسكورد)
-  // وليس discordUsername، عشان من يربطه الأدمن يدوياً بآيدي الديسكورد ما تُحجب عنه الشاشة.
-  function checkDiscordRequireGate() {
-    if (S.in && S.acct && S.discordRequired && !S.discordLinked) showDiscordRequireGate();
-    else hideDiscordRequireGate();
-  }
-  function hideDiscordRequireGate() {
-    const o = document.getElementById('dc-require');
-    if (o) o.remove();
-  }
-  function showDiscordRequireGate() {
-    if (document.getElementById('dc-require')) return;
-    const err = el('div', { class: 'err-t' });
-    const btn = el('button', { class: 'tb pri big dc-link-btn', type: 'button', text: '🔗 ربط الحساب بالديسكورد الآن', onclick: async () => {
-      err.textContent = '';
-      let r = null;
-      try { r = await api('discord/oauth-url', { auth: true }); } catch { r = null; }
-      if (r && r.ok && r.body.url) location.href = r.body.url;
-      else err.textContent = 'تعذر فتح ربط الديسكورد حالياً — حاول بعد قليل';
-    } });
-    const logoutBtn = tb('تسجيل الخروج', () => { S.token = ''; try { localStorage.removeItem(LS_TOKEN); } catch {} location.reload(); }, 'ghost');
-    // صف الأيقونات أعلى البطاقة: شارة رتبة (رمز الحساب العسكري) — سلسلة ربط — فقاعة الديسكورد (بلون العلامة فقط، بدون نسخ شعارها)
-    const badgeIc = el('div', { class: 'dc-ic dc-ic-badge', 'aria-hidden': 'true' },
-      (() => {
-        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        svg.setAttribute('viewBox', '0 0 64 64');
-        svg.innerHTML = '<path d="M32 6c7 6 15 9 24 10-1 17-9 29-24 36-15-7-23-19-24-36 9-1 17-4 24-10Z" fill="none" stroke="currentColor" stroke-width="2.4"/>' +
-          '<path d="M18 30l14-9 14 9M18 40l14-9 14 9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>';
-        return svg;
-      })());
-    const linkIc = el('div', { class: 'dc-ic dc-ic-link', text: '🔗', 'aria-hidden': 'true' });
-    const discordIc = el('div', { class: 'dc-ic dc-ic-discord', 'aria-hidden': 'true' },
-      (() => {
-        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        svg.setAttribute('viewBox', '0 0 64 64');
-        svg.innerHTML = '<path d="M14 44c-3-12-2-23 4-30 5-3 10-4 10-4l2 4c5-1 9-1 14 0l2-4s5 1 10 4c6 7 7 18 4 30-6 5-12 7-12 7l-3-5c2-1 4-2 6-4-8 4-18 4-26 0 2 2 4 3 6 4l-3 5s-6-2-12-7Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/>';
-        return svg;
-      })());
-    const card = el('div', { class: 'gate-card dc-require-card', style: 'max-width:460px;margin:48px auto' },
-      el('div', { class: 'dc-icrow' }, badgeIc, linkIc, discordIc),
-      el('div', { class: 'dc-tri', 'aria-hidden': 'true' }, '!'),
-      el('div', { class: 'dc-banner' },
-        el('div', { class: 'dc-banner-line' }, 'لن تقدر تستخدم الموقع'),
-        el('div', { class: 'dc-banner-line' }, 'حتى يتم ربط حسابك العسكري بحسابك في الديسكورد')),
-      el('div', { class: 'rf-hint', style: 'text-align:center' }, 'اضغط الزر وسجّل الدخول بحساب الديسكورد نفسه المسجّل في سيرفر LSPD — الربط يتم خلال ثوانٍ.'),
-      err,
-      el('div', { class: 'mbtns', style: 'justify-content:center' }, btn, logoutBtn));
-    const overlay = el('div', { id: 'dc-require', class: 'gate', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'ربط الديسكورد مطلوب' }, card);
-    document.body.append(overlay);
   }
 
   // حالة غرفة «إعادة الهيكلة للقطاع»: مفتوحة للعساكر العاديين أو مقفلة — يتحكم فيها مسؤول الأكاديمية
@@ -442,64 +380,6 @@
     const g = document.getElementById('gate');
     if (g) g.remove();
   }
-  // صوت الترحيب: تسجيل صوتي حقيقي (مو صوت اصطناعي من المتصفح) — نفس النتيجة لكل زائر بغض النظر عن جهازه
-  const WELCOME_AUDIO_SRC = '/welcome-voice.mp3';
-  let welcomeAudioEl = null;
-  function getWelcomeAudio() {
-    if (!welcomeAudioEl) { welcomeAudioEl = new Audio(WELCOME_AUDIO_SRC); welcomeAudioEl.preload = 'auto'; }
-    return welcomeAudioEl;
-  }
-  try { getWelcomeAudio(); } catch {} // تحميل مبكر من أول فتح للصفحة حتى يكون جاهزاً فوراً لحظة الضغط على «ادخل»
-
-  // اختيار صوت عربي من أصوات المتصفح (Web Speech API) — بدون أي اتصال بالإنترنت
-  function pickArabicVoice() {
-    try {
-      const voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
-      return voices.find((v) => /^ar/i.test(v.lang)) || null;
-    } catch { return null; }
-  }
-  // تحميل قائمة الأصوات مبكراً (من أول تحميل للصفحة، لا من لحظة الضغط على الدخول) — بعض المتصفحات (خصوصاً سفاري
-  // على الآيفون) تحمّل الأصوات بشكل غير متزامن (voiceschanged)، فإن انتظرنا هذا الحدث بعد نقرة المستخدم ينقطع
-  // الارتباط المباشر بين النقرة واستدعاء speak()، فيرفض المتصفح تشغيل الصوت بصمت دون أي خطأ ظاهر. تحميلها الآن
-  // (قبل أي تفاعل) يضمن أنها جاهزة بالفعل لحظة الضغط، فيصير استدعاء speak() متزامناً تماماً مع نقرة المستخدم.
-  try {
-    if (window.speechSynthesis) {
-      window.speechSynthesis.getVoices();
-      window.speechSynthesis.addEventListener('voiceschanged', () => { try { window.speechSynthesis.getVoices(); } catch {} });
-    }
-  } catch {}
-  // حل لعلة معروفة في كروم: الأصوات الطويلة (أكثر من ~15 ثانية) أو تبديل التبويب أثناء الكلام قد يجعل speechSynthesis
-  // "يتجمد" فيتوقف الصوت في منتصف الجملة دون أي خطأ. الحل الشائع: نبضة pause()/resume() دورية أثناء الكلام فقط.
-  let speechKicker = null;
-  function startSpeechKicker() {
-    stopSpeechKicker();
-    speechKicker = setInterval(() => {
-      try {
-        if (!window.speechSynthesis) return;
-        if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
-          window.speechSynthesis.pause();
-          window.speechSynthesis.resume();
-        }
-      } catch {}
-    }, 4000);
-  }
-  function stopSpeechKicker() { if (speechKicker) { clearInterval(speechKicker); speechKicker = null; } }
-  function speakWelcome(text, onstart, onend) {
-    try {
-      if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'ar-SA';
-      const v = pickArabicVoice();
-      if (v) u.voice = v;
-      u.rate = 0.88; u.pitch = 1; u.volume = 1;
-      u.onstart = () => { onstart && onstart(); startSpeechKicker(); };
-      u.onend = () => { stopSpeechKicker(); onend && onend(); };
-      u.onerror = () => { stopSpeechKicker(); onend && onend(); };
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(u);
-    } catch {}
-  }
-
   // حقل نجوم متلألئة (نفس نمط شاشة الترحيب) — يُستخدم كخلفية متحركة هنا وفي شاشة الدخول وفي كامل الموقع
   function makeStars(count) {
     // ملاحظة: نتجاهل تفضيل "تقليل الحركة" هنا عمداً — النجوم المتلألئة خفيفة وبطيئة (ليست وميضاً مزعجاً)،
@@ -1077,172 +957,6 @@
     return hero3D;
   }
 
-  // نيازك متساقطة بشكل قطري — تُستخدم خلف شاشة الترحيب
-  function makeMeteors(count, opts) {
-    opts = opts || {};
-    const wrap = el('div', { class: opts.wrapClass || 'wsplash-meteors' });
-    const delayMax = opts.delayMax || 6;
-    for (let i = 0; i < count; i++) {
-      wrap.append(el('span', {
-        class: 'meteor',
-        style: `left:${(Math.random() * 100).toFixed(2)}%;height:${(130 + Math.random() * 120).toFixed(0)}px;animation-delay:${(Math.random() * delayMax).toFixed(2)}s;animation-duration:${(1.5 + Math.random() * 1.3).toFixed(2)}s`,
-      }));
-    }
-    return wrap;
-  }
-
-  // ---------- ظهور نص الترحيب كلمة كلمة بخط عربي أنيق (بدون أي تأثير نجوم/جسيمات) ----------
-  // يبني سطراً كعناصر <span> منفصلة لكل كلمة، ثم يكشفها كلمة بعد كلمة بحركة انسياب ناعمة (fade + rise + blur-out) تتزامن مع وتيرة الصوت
-  function buildWordsLine(words, cls) {
-    const line = el('div', { class: 'wsp-line ' + (cls || '') });
-    const wordEls = [];
-    words.forEach((w, i) => {
-      const span = el('span', { class: 'wsp-word', text: w });
-      wordEls.push(span);
-      line.append(span);
-      if (i < words.length - 1) line.append(document.createTextNode(' '));
-    });
-    return { line, wordEls };
-  }
-  // يكشف كلمات سطر واحدة تلو الأخرى، وينادي onAllShown بعد ظهور آخر كلمة بوقتها الكامل
-  function revealWordsSeq(wordEls, opts) {
-    let cancelled = false;
-    const timers = [];
-    const perWordDuration = opts.perWordDuration || 420;
-    const gapAfterWord = opts.gapAfterWord != null ? opts.gapAfterWord : 90;
-    const showWord = (idx) => {
-      if (cancelled) return;
-      if (idx >= wordEls.length) { opts.onAllShown && opts.onAllShown(); return; }
-      wordEls[idx].classList.add('show');
-      opts.onWordShown && opts.onWordShown(idx);
-      timers.push(setTimeout(() => showWord(idx + 1), perWordDuration + gapAfterWord));
-    };
-    showWord(0);
-    return () => { cancelled = true; timers.forEach(clearTimeout); };
-  }
-  // يعرض أسطراً (كل سطر مصفوفة كلمات) بالتسلسل: كل كلمة تظهر بدورها، ثم ينادي onAllShown بعد اكتمال آخر سطر
-  function playWelcomeLines(lines, onAllShown, opts) {
-    opts = opts || {};
-    const perWordDuration = opts.perWordDuration || 420;
-    const gapAfterWord = opts.gapAfterWord != null ? opts.gapAfterWord : 90;
-    const holdBetweenLines = opts.holdBetweenLines != null ? opts.holdBetweenLines : 600;
-    let stop = () => {};
-    const stepLine = (i) => {
-      if (i >= lines.length) return onAllShown && onAllShown();
-      stop = revealWordsSeq(lines[i].wordEls, {
-        perWordDuration, gapAfterWord,
-        onAllShown: () => {
-          if (i === lines.length - 1) return onAllShown && onAllShown();
-          setTimeout(() => stepLine(i + 1), holdBetweenLines);
-        },
-      });
-    };
-    stepLine(0);
-    return () => stop();
-  }
-
-  // بوابة "اضغط للدخول": المتصفحات تمنع تشغيل أي صوت قبل أول تفاعل حقيقي من المستخدم (سياسة أمان عامة في كل المتصفحات، وليست قيداً في كودنا)،
-  // فنطلب ضغطة واحدة بسيطة هنا؛ بمجرد الضغط نبدأ تشغيل الصوت فوراً من داخل نفس حدث الضغطة، وهذا هو الأسلوب الوحيد المضمون لعمل الصوت تلقائياً بعدها طوال شاشة الترحيب
-  function showEnterGate() {
-    if (S.in || gateSeen() || document.getElementById('gate') || document.getElementById('welcome-splash') || document.getElementById('enter-gate')) return showGate();
-    const canSpeak = !!(window.speechSynthesis && window.SpeechSynthesisUtterance);
-    if (!canSpeak) return showWelcomeSplash();
-    const tapBtn = el('button', { class: 'enter-tap', type: 'button' },
-      logoNode(),
-      el('div', { class: 'enter-tap-text', text: 'اضغط للدخول' }));
-    const overlay = el('div', { id: 'enter-gate', class: 'enter-gate', role: 'button', tabindex: '0', 'aria-label': 'اضغط للدخول' },
-      makeStars(50), tapBtn);
-    document.body.append(overlay);
-    let started = false;
-    const begin = () => {
-      if (started) return;
-      started = true;
-      overlay.classList.add('out');
-      setTimeout(() => overlay.remove(), 260);
-      showWelcomeSplash();
-    };
-    overlay.addEventListener('click', begin);
-    overlay.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') begin(); });
-  }
-  // شاشة ترحيب كاملة منتصف الصفحة، تظهر وحدها قبل شاشة الدخول/الزائر/إنشاء الحساب
-  // سديم بنفسجي متحرك + نيازك متساقطة + النجوم نفسها تتجمّع لتكوّن جمل الترحيب، متزامنة مع صوت عربي
-  function showWelcomeSplash() {
-    if (S.in || gateSeen() || document.getElementById('gate') || document.getElementById('welcome-splash')) return showGate();
-    // ملاحظة: لا نقصّر هذه الشاشة بناءً على "تقليل الحركة" — كثير من الأجهزة تفعّله افتراضياً (خصوصاً بعد إيقاف
-    // تأثيرات ويندوز لرفع الأداء) رغم عدم وجود حساسية حركة فعلية، وهذا كان يُسقِط الترحيب والصوت تماماً لمعظم الزوار.
-    // زر «تخطي» أسفل الشاشة كافٍ لمن يريد تجاوزها فوراً.
-    const noMotion = false;
-    const line1 = 'أهلاً وسهلاً بكم';
-    const line2 = 'في الموقع الرسمي الخاص بالشرطة';
-    const words1 = line1.split(/\s+/).filter(Boolean);
-    const words2 = line2.split(/\s+/).filter(Boolean);
-    const fullText = line1 + '، ' + line2;
-    const l1 = buildWordsLine(words1, 'wsp-1');
-    const l2 = buildWordsLine(words2, 'wsp-2');
-    const barI = el('i');
-    const bar = el('div', { class: 'wsplash-bar' }, barI);
-    const skipBtn = el('button', { class: 'wsp-skip', type: 'button', text: 'تخطي ⏭' });
-    const overlay = el('div', { id: 'welcome-splash', class: 'wsplash', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Welcome' },
-      makeStars(60), makeMeteors(14),
-      el('div', { class: 'wsplash-inner' }, logoNode(), el('div', { class: 'wsp-text' }, l1.line, l2.line)),
-      bar, skipBtn);
-    document.body.append(overlay);
-    let done = false, stopWords = () => {};
-    // عرّفنا retryPlay هنا (قبل advance) بدل تعريفه لاحقاً — تفادياً لأي مشكلة ترتيب/نطاق زمني (TDZ) وقت التنفيذ.
-    const audio = getWelcomeAudio();
-    const tryPlay = () => { if (!audio.paused) return; try { audio.currentTime = 0; } catch {} const p = audio.play(); if (p && p.catch) p.catch(() => {}); };
-    const retryPlay = () => { if (audio.paused) tryPlay(); };
-    const advance = () => {
-      if (done) return;
-      done = true;
-      stopWords();
-      try { audio.pause(); audio.currentTime = 0; } catch {}
-      document.removeEventListener('pointerdown', retryPlay, true);
-      document.removeEventListener('keydown', retryPlay, true);
-      overlay.classList.add('out');
-      setTimeout(() => { overlay.remove(); showGate(); }, noMotion ? 0 : 450);
-    };
-    skipBtn.addEventListener('click', advance);
-    if (noMotion) {
-      l1.wordEls.concat(l2.wordEls).forEach((w) => w.classList.add('show'));
-      setTimeout(advance, 1500);
-      return;
-    }
-    // نزامن حركة ظهور الكلمات مع طول التسجيل الصوتي الفعلي (مو تقدير ثابت)، حتى تنتهي الكتابة مع نهاية الصوت تقريباً.
-    // لو ما قدرنا نعرف مدة الصوت (بطء تحميل مثلاً) نرجع للتقدير الثابت كاحتياط.
-    const wordCount = words1.length + words2.length;
-    const holdBetweenLines = 600, holdAfterDone = 950, startDelay = 150;
-    const fallbackPerWord = 420, fallbackGap = 90;
-    const timingFor = (durMs) => {
-      if (!durMs || !isFinite(durMs) || durMs < 1500) return { perWordDuration: fallbackPerWord, gapAfterWord: fallbackGap };
-      const budget = Math.max(800, durMs - holdBetweenLines - 300);
-      const per = budget / wordCount;
-      return { perWordDuration: Math.max(160, Math.min(650, per * 0.78)), gapAfterWord: Math.max(35, per * 0.22) };
-    };
-    const start = (durMs) => {
-      const { perWordDuration, gapAfterWord } = timingFor(durMs);
-      const estTotal = startDelay + wordCount * (perWordDuration + gapAfterWord) + holdBetweenLines + holdAfterDone;
-      barI.style.animationDuration = estTotal + 'ms';
-      let settled = false;
-      const finishAndAdvance = () => { if (settled) return; settled = true; setTimeout(advance, holdAfterDone); };
-      setTimeout(() => {
-        stopWords = playWelcomeLines([l1, l2], finishAndAdvance, { perWordDuration, gapAfterWord, holdBetweenLines });
-      }, startDelay);
-      tryPlay();
-      document.addEventListener('pointerdown', retryPlay, true);
-      document.addEventListener('keydown', retryPlay, true);
-      setTimeout(advance, Math.max(estTotal + 2500, 9000)); // سقف أقصى احتياطي
-    };
-    if (isFinite(audio.duration) && audio.duration > 0) {
-      start(audio.duration * 1000);
-    } else {
-      let started = false;
-      const onMeta = () => { if (started) return; started = true; start(audio.duration * 1000); };
-      audio.addEventListener('loadedmetadata', onMeta, { once: true });
-      setTimeout(() => { if (!started) { started = true; audio.removeEventListener('loadedmetadata', onMeta); start(0); } }, 400);
-    }
-  }
-
   // شاشة الدخول: بطاقة واحدة تنقلب (flip) بين «تسجيل الدخول» و«طلب إنشاء حساب» بدل القفز المفاجئ — نفس الواجهة دائماً سواء أول دخول أو لاحقاً من زر «🔒 دخول»
   // force=true: تُفتح الشاشة حتى لو سبق للشخص أن رآها هذه الجلسة (تُستخدم لإعادة فتحها بعد الدخول كزائر). reason: رسالة تنبيه تظهر أعلى نموذج الدخول (مثل انتهاء الجلسة)
   function showGate(force, reason, startFace) {
@@ -1357,74 +1071,53 @@
 
   // ---------- طلب إنشاء حساب (يقدّمه الشخص ويقبله الأدمن) ----------
   const SIGNUP_ERR = {
-    bad_name: 'اكتب اسمك داخل الرول (3 أحرف على الأقل، حروف وأرقام ومسافات فقط).', bad_discord: 'اربط حساب الديسكورد أولاً (انتهت صلاحية الربط أو صار خطأ — اضغط الزر وكرر الموافقة).', bad_rank: 'اختر رتبتك.',
+    bad_name: 'اكتب اسمك داخل الرول (3 أحرف على الأقل، حروف وأرقام ومسافات فقط).', bad_discord: 'اكتب اسم حسابك في الديسكورد.', bad_rank: 'اختر رتبتك.',
     bad_password: 'كلمة السر 6 أحرف على الأقل.', bad_transferring: 'حدد هل أنت قادم بنقل أو عسكري حالياً داخل المدينة.', exists: 'يوجد حساب بهذا الاسم مسبقاً — سجّل دخولك من زر «🔒 دخول».', already_pending: 'لديك طلب قيد المراجعة بنفس الاسم.',
     rate_limited: 'محاولات كثيرة، حاول بعد قليل.', full: 'الطلبات ممتلئة حالياً.',
   };
   // يبني نموذج «طلب إنشاء حساب» داخل أي حاوية (نافذة منبثقة عادية أو لوحة شاشة الدخول) — onClose تُستدعى بعد الإغلاق/الإلغاء/الرجوع
   function buildSignupForm(container, onClose) {
-    const f = { icName: '', rank: '', password: '', password2: '', transferring: '', verifyToken: '', discordUsername: '' };
-    let ranks = null, busy = false, msg = '', done = false, linking = false;
-    // نحاول نرجّع مسودة النموذج (غير كلمة السر) + نتيجة ربط الديسكورد لو كنا رجعنا من موافقة ديسكورد (OAuth2) للتو
+    const f = { icName: '', rank: '', password: '', password2: '', transferring: '', discord: '' };
+    let ranks = null, busy = false, msg = '', done = false;
+    // نحاول نرجّع مسودة النموذج (غير كلمة السر)
     try {
       const draft = JSON.parse(localStorage.getItem(LS_SIGNUP_DRAFT) || 'null');
-      if (draft) { f.icName = draft.icName || ''; f.rank = draft.rank || ''; f.transferring = draft.transferring || ''; }
-      const res = JSON.parse(localStorage.getItem(LS_SIGNUP_RESULT) || 'null');
-      if (res && res.verifyToken) { f.verifyToken = res.verifyToken; f.discordUsername = res.discordUsername || ''; }
-      localStorage.removeItem(LS_SIGNUP_RESULT);
+      if (draft) { f.icName = draft.icName || ''; f.rank = draft.rank || ''; f.transferring = draft.transferring || ''; f.discord = draft.discord || ''; }
     } catch {}
     const body = el('div', { style: 'display:grid;gap:4px' });
     const inp = (key, id, ph, type = 'text') => {
       const i = el('input', { id, type, placeholder: ph, maxlength: type === 'password' ? 100 : 40, autocomplete: type === 'password' ? 'new-password' : 'off' });
       i.value = f[key];
-      i.addEventListener('input', () => { f[key] = i.value; });
+      i.addEventListener('input', () => { f[key] = i.value; if (type !== 'password') saveDraft(); });
       i.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
       return i;
     };
-    const saveDraft = () => { try { localStorage.setItem(LS_SIGNUP_DRAFT, JSON.stringify({ icName: f.icName, rank: f.rank, transferring: f.transferring })); } catch {} };
-    const linkDiscord = async () => {
-      if (linking) return;
-      linking = true; msg = ''; paint();
-      saveDraft();
-      let r = null;
-      try { r = await api('discord/oauth-url-signup'); } catch { r = null; }
-      linking = false;
-      if (!r || !r.ok || !r.body.url) { msg = 'تعذر فتح ربط الديسكورد حالياً (تأكد البوت مفعّل من الأدمن)'; return paint(); }
-      try { localStorage.setItem(LS_SIGNUP_WAIT, '1'); } catch {}
-      location.href = r.body.url;
-    };
-    const unlinkDiscord = () => { f.verifyToken = ''; f.discordUsername = ''; paint(); };
+    const saveDraft = () => { try { localStorage.setItem(LS_SIGNUP_DRAFT, JSON.stringify({ icName: f.icName, rank: f.rank, transferring: f.transferring, discord: f.discord })); } catch {} };
     const submit = async () => {
       if (busy) return;
       msg = '';
       if (!f.transferring) msg = SIGNUP_ERR.bad_transferring;
       else if (f.icName.trim().length < 3) msg = SIGNUP_ERR.bad_name;
-      else if (!f.verifyToken) msg = SIGNUP_ERR.bad_discord;
+      else if (f.discord.trim().length < 2) msg = SIGNUP_ERR.bad_discord;
       else if (!f.rank) msg = SIGNUP_ERR.bad_rank;
       else if (f.password.length < 6) msg = SIGNUP_ERR.bad_password;
       else if (f.password !== f.password2) msg = 'كلمتا السر غير متطابقتين.';
       if (msg) return paint();
       busy = true; paint();
       let r = null;
-      try { r = await api('signup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ icName: f.icName, verifyToken: f.verifyToken, rank: f.rank, password: f.password, transferring: f.transferring }) }); } catch { r = null; }
+      try { r = await api('signup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ icName: f.icName, discord: f.discord, rank: f.rank, password: f.password, transferring: f.transferring }) }); } catch { r = null; }
       busy = false;
       if (r && r.ok) { done = true; try { localStorage.removeItem(LS_SIGNUP_DRAFT); } catch {} return paint(); }
-      if (r && r.body && r.body.error === 'bad_discord') { f.verifyToken = ''; f.discordUsername = ''; }
       msg = r ? SIGNUP_ERR[r.body.error] || 'تعذر الإرسال' : 'تعذر الاتصال بالخادم';
       paint();
     };
     const paint = () => {
       if (done) return body.replaceChildren(el('div', { class: 'note', text: '✓ وصل طلبك إلى الأدمن. بعد قبوله ادخل من زر «🔒 دخول» باسمك داخل الرول وكلمة السر.' }), el('div', { class: 'mbtns' }, tb('إغلاق', () => onClose && onClose())));
       if (!ranks) return body.replaceChildren(el('div', { class: 'rf-hint loading', text: 'جاري التحميل…' }));
-      const dcField = f.verifyToken
-        ? el('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap' },
-            el('span', { class: 'note', style: 'padding:4px 10px', dir: 'ltr', text: '✓ ' + f.discordUsername }),
-            tb('تغيير', unlinkDiscord, 'gold'))
-        : el('button', { class: 'tb pri', type: 'button', text: linking ? '…' : '🔗 ربط حساب الديسكورد (مطلوب)', onclick: linkDiscord });
       body.replaceChildren(...[
         field('1. هل أنت قادم بنقل أم عسكري حالياً داخل المدينة؟', 'su-tr', selectEl('su-tr', f.transferring, [['', 'اختر...'], ['transfer', 'قادم بنقل'], ['local', 'عسكري حالياً داخل المدينة']], (v) => { f.transferring = v; })),
         field('2. اسمك داخل الرول', 'su-ic', inp('icName', 'su-ic', 'الاسم الأول والأخير')),
-        field('3. ربط حساب الديسكورد', 'su-dc', dcField),
+        field('3. اسمك في الديسكورد', 'su-dc', inp('discord', 'su-dc', 'مثال: user#0000')),
         field('4. رتبتك', 'su-rank', selectEl('su-rank', f.rank, [['', 'اختر رتبتك'], ...ranks.map((r) => [r, r])], (v) => { f.rank = v; })),
         field('5. كلمة السر التي تريدها', 'su-pw', inp('password', 'su-pw', '6 أحرف على الأقل', 'password')),
         field('6. أعد كتابة كلمة السر', 'su-pw2', inp('password2', 'su-pw2', 'نفس كلمة السر', 'password')),
@@ -2148,26 +1841,21 @@
             const LEGACY_POSITION_ALIAS = { affairs: 'iaCommander' };
             const curPosVal = (p.account && p.account.position) ? (LEGACY_POSITION_ALIAS[p.account.position] || p.account.position) : '';
             const posSel = p.canManage && p.account && p.account.id ? selectEl('mm-position', curPosVal, POSITION_OPTS, () => {}) : null;
-            const dcIdInp = el('input', { type: 'text', dir: 'ltr', placeholder: 'آيدي ديسكورد الشخص (أرقام فقط)', value: (p.account && p.account.discordId) || '' });
-            const dcLinkStatus = p.account && p.account.discordUsername ? `مربوط عبر الديسكورد (ربط بنفسه): ${p.account.discordUsername}`
-              : p.account && p.account.discordId ? `مربوط يدوياً من الأدمن (آيدي: ${p.account.discordId})` : 'غير مربوط بالديسكورد';
             const permsBlock = el('div', null,
               el('h3', { text: '📋 الصلاحيات' }),
               rankRO,
               p.account && p.account.responsibility ? el('div', { class: 'rank-ro' }, el('span', { text: 'المسؤولية الإدارية: ' }), el('b', { text: p.account.responsibility })) : null,
               posSel ? field('المسؤولية الإدارية (تمنح صلاحيات فعلية — للأدمن الكامل فقط)', 'mm-position', posSel) : null,
-              el('div', { class: 'rank-ro' }, el('span', { text: 'ربط الديسكورد: ' }), el('b', { text: dcLinkStatus })),
-              field('آيدي الديسكورد (يدوي — لمن ما يعرف يربط حسابه بنفسه، فاضي = بدون ربط)', 'mm-discord-id', dcIdInp),
               el('div', { class: 'set-grid' }, tt.node, rt.node, ra.node),
               el('div', { class: 'set-full' }, pb.node));
             if (p.account && p.account.id) {
               nodes.push(permsBlock,
                 el('div', { class: 'mbtns' }, tb('حفظ', async () => {
                   const perms = pb.get();
-                  const body2 = { perms, role: presetOf(perms), rank: p.member.rank, wings: teamsLoaded ? tt.get() : undefined, customPerms: cp.get(), reqTeams: rt.get(), reqAccounts: ra.get(), discordId: dcIdInp.value.trim() };
+                  const body2 = { perms, role: presetOf(perms), rank: p.member.rank, wings: teamsLoaded ? tt.get() : undefined, customPerms: cp.get(), reqTeams: rt.get(), reqAccounts: ra.get() };
                   if (posSel) body2.position = posSel.value;
                   const r = await call('affairs-accounts/' + p.account.id, 'PUT', body2);
-                  msg = r && r.ok ? 'تم الحفظ ✓' : r ? { bad_discord_id: 'آيدي الديسكورد غير صالح', discord_taken: 'هذا آيدي الديسكورد مربوط بحساب ثاني مسبقاً' }[r.body.error] || 'تعذر الحفظ' : 'تعذر الحفظ'; paint();
+                  msg = r && r.ok ? 'تم الحفظ ✓' : r ? 'تعذر الحفظ' : 'تعذر الحفظ'; paint();
                 }, 'pri')));
             } else {
               const uInp = el('input', { type: 'text', placeholder: 'اسم المستخدم لحسابه', value: newAcc.username });
@@ -2177,7 +1865,7 @@
               nodes.push(el('div', { class: 'pg-title', text: '🔑 بدون حساب — أنشئ له واحداً وحدّد كل شي' }), uInp, pInp, permsBlock,
                 el('div', { class: 'mbtns' }, tb('إنشاء الحساب وحفظ كل شي', async () => {
                   const perms = pb.get();
-                  const r = await call('affairs-accounts', 'POST', { username: newAcc.username, password: newAcc.password, display: p.member.name, rank: p.member.rank, role: presetOf(perms), perms, memberId: p.member.id, wings: teamsLoaded ? tt.get() : undefined, customPerms: cp.get(), reqTeams: rt.get(), reqAccounts: ra.get(), discordId: dcIdInp.value.trim() });
+                  const r = await call('affairs-accounts', 'POST', { username: newAcc.username, password: newAcc.password, display: p.member.name, rank: p.member.rank, role: presetOf(perms), perms, memberId: p.member.id, wings: teamsLoaded ? tt.get() : undefined, customPerms: cp.get(), reqTeams: rt.get(), reqAccounts: ra.get() });
                   if (r && r.ok) { msg = 'تم الإنشاء ✓'; await load(); } else msg = r ? { bad_username: 'اسم المستخدم 3–24 حرفاً', bad_password: 'كلمة السر قصيرة', username_taken: 'اسم المستخدم مستخدَم', bad_discord_id: 'آيدي الديسكورد غير صالح', discord_taken: 'هذا آيدي الديسكورد مربوط بحساب ثاني مسبقاً' }[r.body.error] || 'تعذر الإنشاء' : 'تعذر الاتصال بالخادم';
                   paint();
                 }, 'gold')));
@@ -5763,27 +5451,6 @@
     return el('span', { class: 'st', text: `${ic} ${S.who}` });
   }
 
-  // زر ربط/إلغاء ربط حساب الديسكورد — يبني رابط OAuth2 من السيرفر ويفتحه بنفس التبويب (يرجع تلقائياً بـ code
-  // بالرابط بعد موافقة العسكري على ديسكورد نفسه، ويكمل الربط init() عند رجوع الصفحة — راجع تعليق init أدناه).
-  async function discordLinkStart() {
-    let r = null;
-    try { r = await api('discord/oauth-url', { auth: true }); } catch { r = null; }
-    if (!r || !r.ok) return toast(r && r.body && r.body.error === 'not_configured' ? 'ربط الديسكورد غير مفعّل حالياً بالموقع' : 'تعذر بدء الربط');
-    location.href = r.body.url;
-  }
-  async function discordUnlink() {
-    if (!confirm('إلغاء ربط حساب الديسكورد؟')) return;
-    let r = null;
-    try { r = await api('discord/unlink', { method: 'POST', auth: true }); } catch { r = null; }
-    if (r && r.ok) { S.discordUsername = ''; S.discordLinked = false; toast('تم إلغاء الربط'); checkDiscordRequireGate(); renderAdminBar(); } else toast('تعذر إلغاء الربط');
-  }
-  function discordLinkBtn() {
-    if (!S.acct) return null; // الربط لحسابات الأفراد فقط (مو لأدمن/شؤون بدون حساب فردي)
-    return S.discordUsername
-      ? tb('🔗 ديسكورد: ' + S.discordUsername, discordUnlink, 'pri')
-      : tb('🔗 ربط حساب الديسكورد', discordLinkStart, 'gold');
-  }
-
   function renderAdminBar() {
     const bar = $('#adminbar');
     bar.hidden = !S.in;
@@ -5798,7 +5465,6 @@
         S.canSave ? el('span', { class: 'st ok', id: 'st' }, el('i'), 'محفوظ ✓') : null,
         whoChip(),
         el('span', { class: 'st' }, duties ? 'صلاحياتك: ' + duties : 'لا توجد صلاحيات'),
-        discordLinkBtn(),
         S.canSave ? tb(S.editing ? '👁 إنهاء التحرير' : '✎ تحرير جدول الأفراد', () => { S.editing = !S.editing; render(false); }, S.editing ? 'gold' : 'pri') : null,
         S.canSave && S.editing ? tb('حفظ الآن', () => save(), 'pri') : null,
         tb('تسجيل الخروج', logout, 'del'),
@@ -5816,113 +5482,6 @@
       ].filter(Boolean)
     );
     setSave(S.dirty ? 'dirty' : 'ok');
-  }
-
-  // إعدادات بوت الديسكورد (أدمن فقط): تفعيل/تعطيل، معرّف السيرفر، رول "Fired"، وجدول الرتبة ↔ آيدي الرول.
-  // هذا مخزن منفصل بالسيرفر (discord-config) — له حفظ خاص به (مو جزء من حفظ محتوى الموقع العادي).
-  function discordConfigModal() {
-    openModal('🤖 بوت الديسكورد', '', async (box) => {
-      const body = el('div', { class: 'set-body' });
-      body.append(el('div', { class: 'rf-hint loading', text: 'جاري التحميل…' }));
-      box.append(body);
-      let r = null;
-      try { r = await api('discord/config', { auth: true }); } catch { r = null; }
-      if (!r || !r.ok) { body.replaceChildren(el('div', { class: 'err-t', text: 'تعذر تحميل إعدادات البوت' })); return; }
-      const cfg = r.body.config;
-      if (!r.body.clientConfigured) {
-        body.replaceChildren(el('div', { class: 'note warn', text: 'لازم تُضبط متغيرات البيئة DISCORD_BOT_TOKEN وDISCORD_CLIENT_ID وDISCORD_CLIENT_SECRET وDISCORD_REDIRECT_URI أولاً بإعدادات Cloudflare Workers قبل تفعيل هذا.' }));
-        return;
-      }
-      const ranks = rankListClient();
-      let wings = [];
-      try { const wr = await api('units', { auth: true }); if (wr.ok) wings = wr.body.teams || []; } catch {}
-      const enChk = el('input', { type: 'checkbox', id: 'dc-en' });
-      enChk.checked = !!cfg.enabled;
-      const guildInp = el('input', { type: 'text', value: cfg.guildId || '', placeholder: 'آيدي السيرفر (Server ID)', dir: 'ltr' });
-      const firedInp = el('input', { type: 'text', value: cfg.firedRoleId || '', placeholder: 'آيدي رول Fired', dir: 'ltr' });
-      const promoteChInp = el('input', { type: 'text', value: cfg.promoteChannelId || '', placeholder: 'آيدي روم إعلانات الترقيات', dir: 'ltr' });
-      const strikeChInp = el('input', { type: 'text', value: cfg.strikeChannelId || '', placeholder: 'آيدي روم إعلانات الستريكات', dir: 'ltr' });
-      const fireChInp = el('input', { type: 'text', value: cfg.fireChannelId || '', placeholder: 'آيدي روم إعلانات الفصل', dir: 'ltr' });
-      const rankInps = ranks.map((rk) => {
-        const inp = el('input', { type: 'text', value: cfg.roleMap[rk] || '', placeholder: 'آيدي الرول', dir: 'ltr' });
-        return { rk, inp };
-      });
-      const wingInps = wings.map((w) => {
-        const inp = el('input', { type: 'text', value: (cfg.wingRoleMap || {})[w.id] || '', placeholder: 'آيدي الرول', dir: 'ltr' });
-        return { id: w.id, name: w.name, inp };
-      });
-      const POSITION_GROUPS = [
-        ['🛡 IA (الشؤون الداخلية)', [['iaCommander', 'IA Commander'], ['iaDeputy', 'IA Deputy'], ['iaSupervisor', 'IA Supervisor'], ['iaManagement', 'IA Management'], ['iaMember', 'IA Member']]],
-        ['🎓 الأكاديمية', [['academyCommander', 'Academy Commander'], ['academyDeputy', 'Academy Deputy'], ['academySupervisor', 'Academy Supervisor'], ['academyManagement', 'Academy Management'], ['academyMember', 'Academy Member']]],
-        ['✈ قيادة الونقات', [['wingCommander', 'Wing Commander (عام — يقود كل الونقات)'], ['deputyWingCommander', 'Deputy Wing Commander (عام — يقود كل الونقات)'], ['airWingCommander', 'Air Wing Commander'], ['motorcycleWingCommander', 'Motorcycle Wing Commander'], ['dispatchWingCommander', 'Dispatch Wing Commander'], ['negotiationWingCommander', 'Negotiation Wing Commander'], ['interceptorWingCommander', 'Interceptor Wing Commander']]],
-      ];
-      const posInps = POSITION_GROUPS.flatMap(([, items]) => items).map(([pos, label]) => {
-        const inp = el('input', { type: 'text', value: (cfg.positionRoleMap || {})[pos] || '', placeholder: 'آيدي الرول', dir: 'ltr' });
-        return { pos, label, inp };
-      });
-      const syncMsg = el('div', { class: 'rf-hint' });
-      const syncBtn = tb('🔄 تحديث المسؤوليات من الديسكورد الآن', async () => {
-        syncMsg.textContent = 'جاري التحديث…';
-        let rr = null;
-        try { rr = await api('discord/sync-positions', { method: 'POST', auth: true }); } catch { rr = null; }
-        if (rr && rr.ok) {
-          syncMsg.textContent = rr.body.updated ? `تم التحديث ✓ — تغيّر ${rr.body.updated}: ${rr.body.details.join(' / ')}` : 'تم الفحص — لا يوجد تغييرات.';
-          if (rr.body.accounts) S.accountsCache = rr.body.accounts;
-        } else syncMsg.textContent = rr ? ({ not_configured: 'فعّل البوت واحفظ آيدي السيرفر أولاً', no_position_roles: 'اكتب آيدي رول واحد على الأقل بالأسفل أولاً', discord_failed: 'تعذر الاتصال بديسكورد — تأكد من تفعيل Server Members Intent للبوت ببوابة المطورين' }[rr.body.error] || 'تعذر التحديث') : 'تعذر الاتصال بالخادم';
-      }, 'gold');
-      const err = el('div', { class: 'err-t' });
-      const saveBtn = tb('💾 حفظ إعدادات البوت', async () => {
-        const roleMap = {};
-        rankInps.forEach(({ rk, inp }) => { const v = inp.value.trim(); if (v) roleMap[rk] = v; });
-        const wingRoleMap = {};
-        wingInps.forEach(({ id, inp }) => { const v = inp.value.trim(); if (v) wingRoleMap[id] = v; });
-        const positionRoleMap = {};
-        posInps.forEach(({ pos, inp }) => { const v = inp.value.trim(); if (v) positionRoleMap[pos] = v; });
-        const payload = { enabled: enChk.checked, guildId: guildInp.value.trim(), firedRoleId: firedInp.value.trim(), promoteChannelId: promoteChInp.value.trim(), strikeChannelId: strikeChInp.value.trim(), fireChannelId: fireChInp.value.trim(), roleMap, wingRoleMap, positionRoleMap };
-        let rr = null;
-        try { rr = await api('discord/config', { method: 'PUT', auth: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); } catch { rr = null; }
-        if (rr && rr.ok) { toast('تم حفظ إعدادات البوت ✓'); err.textContent = ''; } else err.textContent = 'تعذر الحفظ';
-      }, 'pri');
-      const posInpByKey = new Map(posInps.map((x) => [x.pos, x]));
-      body.replaceChildren(
-        el('div', { class: 'perm-group set-full' },
-          el('div', { class: 'pg-title', text: '⚙ عام' }),
-          el('label', { style: 'display:flex;align-items:center;gap:8px;margin-bottom:10px' }, enChk, 'تفعيل تكامل بوت الديسكورد'),
-          field('آيدي السيرفر', 'dc-guild', guildInp),
-          field('آيدي رول Fired (يُعطى بدل الكيك عند الفصل)', 'dc-fired', firedInp)),
-        el('div', { class: 'perm-group set-full' },
-          el('div', { class: 'pg-title', text: '📢 الإعلانات (رومات الديسكورد)' }),
-          field('آيدي روم إعلانات الترقيات (فاضي = بدون إعلان)', 'dc-promote-ch', promoteChInp),
-          field('آيدي روم إعلانات الستريكات (فاضي = بدون إعلان)', 'dc-strike-ch', strikeChInp),
-          field('آيدي روم إعلانات الفصل (فاضي = بدون إعلان)', 'dc-fire-ch', fireChInp),
-          el('div', { class: 'rf-hint', text: 'الترقيات والستريكات والفصل تنزل كل واحدة بالروم المحدّد لها أعلاه فقط — بدون أي رسالة خاصة (DM) شخصية. الرسالة الخاصة الوحيدة اللي يرسلها البوت تلقائياً هي عند قبول طلب إنشاء الحساب.' })),
-        el('div', { class: 'perm-group set-full' },
-          el('div', { class: 'pg-title', text: '🎖 جدول الرتبة ↔ رول الديسكورد' }),
-          el('div', { class: 'rf-hint', text: 'آيدي كل رول من سيرفر الديسكورد (فعّل Developer Mode وانقر يمين على الرول داخل إعدادات السيرفر > Roles > Copy Role ID). عند الترقية فقط، نيكنيم العسكري بالديسكورد يصير تلقائياً بصيغة "اليونت | الاسم" (حسب الونق اللي هو منتسب له — تحته)، وإذا ماكان منتسب لونق يصير الاسم فقط.' }),
-          ...rankInps.map(({ rk, inp }) => field(rk, 'dc-r-' + rk, inp))),
-        el('div', { class: 'perm-group set-full' },
-          el('div', { class: 'pg-title', text: '🚓 جدول اليونت (الفرق الخاصة) ↔ رول الديسكورد' }),
-          el('div', { class: 'rf-hint', text: 'لما تُعطى أي عضو ونق (SWAT / Gang Unit / Detective / …) بالموقع، يُضاف له رول الديسكورد المطابق هنا تلقائياً (ويُشال إذا سُحب منه الونق) — بدون أي تغيير بالنيكنيم أو الاسم؛ النيكنيم يتغيّر فقط وقت الترقية.' }),
-          ...(wingInps.length ? wingInps.map(({ id, name, inp }) => field(name, 'dc-w-' + id, inp)) : [el('div', { class: 'rf-hint', text: 'لا يوجد ونقات/فرق مسجّلة بعد.' })])),
-        el('div', { class: 'perm-group set-full' },
-          el('div', { class: 'pg-title', text: '🛡 مسؤوليات الشؤون (IA) ↔ رول الديسكورد' }),
-          el('div', { class: 'rf-hint', text: 'آيدي رول الديسكورد الخاص بكل درجة من تسلسل الشؤون الداخلية. Commander وDeputy يمنحون صلاحيات الشؤون الفعلية + قيادة الونقات؛ Supervisor وManagement وMember ألقاب فقط بدون صلاحية إضافية. لازم يكون الشخص مربوط بالديسكورد (بنفسه أو يدوياً من حسابه بجدول الأفراد) عشان تنعكس عليه الصلاحية.' }),
-          ...POSITION_GROUPS[0][1].map(([pos, label]) => { const x = posInpByKey.get(pos); return field(label, 'dc-p-' + pos, x.inp); })),
-        el('div', { class: 'perm-group set-full' },
-          el('div', { class: 'pg-title', text: '🎓 مسؤوليات الأكاديمية ↔ رول الديسكورد' }),
-          el('div', { class: 'rf-hint', text: 'آيدي رول الديسكورد الخاص بكل درجة من تسلسل الأكاديمية. Commander وDeputy يمنحون صلاحية الأكاديمية الفعلية + قيادة الونقات؛ Supervisor وManagement وMember ألقاب فقط بدون صلاحية إضافية.' }),
-          ...POSITION_GROUPS[1][1].map(([pos, label]) => { const x = posInpByKey.get(pos); return field(label, 'dc-p-' + pos, x.inp); })),
-        el('div', { class: 'perm-group set-full' },
-          el('div', { class: 'pg-title', text: '✈ مسؤوليات الونقات (Wing Commander) ↔ رول الديسكورد' }),
-          el('div', { class: 'rf-hint', text: 'Wing Commander وDeputy Wing Commander العامّين يقودون كل الونقات (نفس صلاحية "مسؤول الونقات" الكاملة). مسؤوليات الونقات المسمّاة (Air/Motorcycle/Dispatch/Negotiation/Interceptor) تجعل صاحبها رئيساً لذلك الونق بالتحديد فقط تلقائياً.' }),
-          ...POSITION_GROUPS[2][1].map(([pos, label]) => { const x = posInpByKey.get(pos); return field(label, 'dc-p-' + pos, x.inp); })),
-        el('div', { class: 'perm-group set-full' },
-          el('div', { class: 'pg-title', text: '🔄 مزامنة المسؤوليات' }),
-          el('div', { class: 'rf-hint', text: 'بعد ما تعطي/تسحب أي رول مسؤولية من شخص بالديسكورد، اضغط هذا الزر عشان تنعكس صلاحياته بالموقع — لازم يكون مسجّل دخوله وربط حسابه بالديسكورد أولاً، غير هذا ما تُعطى له أي صلاحية حتى لو عنده الرول.' }),
-          syncBtn, syncMsg),
-        err, saveBtn
-      );
-    });
   }
 
   function settingsModal() {
@@ -5990,8 +5549,7 @@
         el('div', { class: 'mbtns' },
           tb('👥 الحسابات والصلاحيات', () => { closeModal(); accountsModal(); }, 'gold'),
           tb('📝 طلبات إنشاء الحسابات', () => { closeModal(); signupRequestsModal(); }, 'gold'),
-          tb('🗂 أرشيف الدخول (24 ساعة)', () => { closeModal(); loginLogModal(); }),
-          tb('🤖 بوت الديسكورد', () => { closeModal(); discordConfigModal(); }, 'gold')));
+          tb('🗂 أرشيف الدخول (24 ساعة)', () => { closeModal(); loginLogModal(); })));
 
       // بطاقة: نسخة احتياطية
       const backupCard = el('div', { class: 'perm-group set-full' },
@@ -6168,35 +5726,8 @@
         /* نتجاهل */
       }
     }
-    // رجوع من صفحة موافقة ديسكورد (OAuth2) — الرابط يحمل ?code=... فنكمل الربط هنا وننظّف الرابط من الشريط.
-    const dcode = new URLSearchParams(location.search).get('code');
-    let backToSignup = false;
-    if (dcode) {
-      history.replaceState(null, '', location.pathname + location.hash);
-      if (S.token) {
-        // حالة ١: حساب مسجّل دخوله أصلاً (ربط اختياري من شاشته، أو ربط إلزامي من شاشة «ربط الديسكورد مطلوب»)
-        try {
-          const r = await api('discord/link', { method: 'POST', auth: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: dcode }) });
-          if (r && r.ok) { S.discordUsername = r.body.discordUsername || ''; S.discordLinked = true; toast('تم ربط حسابك بالديسكورد ✓', 4000); checkDiscordRequireGate(); }
-          else toast((r && r.body && { discord_taken: 'حساب الديسكورد هذا مربوط بحساب ثاني مسبقاً', not_configured: 'ربط الديسكورد غير مفعّل حالياً' }[r.body.error]) || 'تعذر ربط حساب الديسكورد، حاول مرة أخرى');
-        } catch { toast('تعذر ربط حساب الديسكورد'); }
-      } else {
-        let wasWaiting = false;
-        try { wasWaiting = localStorage.getItem(LS_SIGNUP_WAIT) === '1'; localStorage.removeItem(LS_SIGNUP_WAIT); } catch {}
-        if (wasWaiting) {
-          // حالة ٢: شخص بعد ما عنده حساب، جالس يعبّئ «طلب إنشاء حساب» وربط الديسكورد من داخل النموذج نفسه
-          backToSignup = true;
-          try {
-            const r = await api('discord/identify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: dcode }) });
-            if (r && r.ok) { try { localStorage.setItem(LS_SIGNUP_RESULT, JSON.stringify({ verifyToken: r.body.verifyToken, discordUsername: r.body.discordUsername })); } catch {} toast('تم ربط حساب الديسكورد ✓ أكمل تعبئة الطلب', 4000); }
-            else toast('تعذر ربط حساب الديسكورد، حاول مرة أخرى');
-          } catch { toast('تعذر ربط حساب الديسكورد'); }
-        }
-      }
-    }
     render(true);
-    if (backToSignup) showGate(true, null, 'signup');
-    else showEnterGate();
+    showGate();
   })();
 })();
 
