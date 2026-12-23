@@ -44,7 +44,7 @@ const json = (obj, status = 200, extra = {}) =>
 // قراءة متغيرات البيئة: نقرأ أولاً من globalThis.__ENV (الـ env binding الحقيقي حق Cloudflare Workers — يُضبط
 // بـ worker.mjs من env الممرّر لـ fetch، موجود دايماً مهما كانت طريقة النشر) وإذا ماكان موجود نرجع لـ
 // process.env (يعتمد على compatibility flag "nodejs_compat_populate_process_env" وقد ما ينعبّى بكل طرق النشر/
-// الإصدارات — صار يسبب مشكلة تختفي فيها متغيرات الديسكورد بعد بعض عمليات النشر رغم إنها محفوظة بإعدادات
+// الإصدارات — صار يسبب مشكلة تختفي فيها بعض المتغيرات بعد بعض عمليات النشر رغم إنها محفوظة بإعدادات
 // Cloudflare). هذا يخلي قراءة المتغيرات تشتغل دايماً بغض النظر عن طريقة النشر.
 function getEnv(name) {
   try {
@@ -83,7 +83,7 @@ const ROLE_PRESETS = {
 };
 // "المسؤولية الإدارية" (position) — حقل مستقل تماماً عن role/perms العادية، بطلب العميل: تخويل الشؤون أو الأكاديمية
 // (كوماندر/ديبوتي) يُعطى كصلاحية إضافية "فوق" أي صلاحيات الحساب الحالية، بدون لمس إعداداته اليدوية، ويُحسب منه
-// لقب "المسؤولية" الظاهر بملف العسكري تلقائياً. يُضبط يدوياً من ملف الحساب، أو تلقائياً من زر "تحديث من الديسكورد".
+// لقب "المسؤولية" الظاهر بملف العسكري تلقائياً. يُضبط يدوياً من ملف الحساب.
 // IA (الشؤون الداخلية) والأكاديمية: تسلسل هرمي من 5 درجات لكل واحد — بس Commander وDeputy يمنحون صلاحيات فعلية،
 // الباقي (Supervisor/Management/Member) ألقاب فقط تظهر بالملف الشخصي بدون أي صلاحية إضافية.
 // Wing Commander / Deputy Wing Commander (عامّين، غير مرتبطين بونق محدد): يمنحون "wingsHead" الكاملة (قيادة كل
@@ -300,10 +300,7 @@ async function handleLogin(req) {
     if (recent.length) await store.delete(key).catch(() => {});
     const exp = now + TOKEN_TTL_MS;
     await logLogin({ t: now, user: uname || "كلمة السر الرئيسية", who: who || (tokRole === "admin" ? "الأدمن" : "الشؤون"), ok: true });
-    // ربط الديسكورد إلزامي لأي حساب شخصي (acct) بعد تفعيل البوت — لا يشمل كلمتي السر الرئيسيتين (أدمن/شؤون)
-    // لأنهما مفتاحان مشتركان وما لهما مفهوم "حساب شخصي" يُربط بديسكورد شخص معيّن.
-    const discordRequired = acct ? (await loadDiscordConfig()).enabled : false;
-    return json({ token: sign(exp, tokRole), role: perms.has("site") ? "admin" : "staff", perms: [...perms], who, title, expires: exp, acct: !!acct, wings: wingRoles(acct, perms), wingHead: await wingHeadOf(acct), trainer: !!(acct && acct.trainer), discordUsername: acct ? acct.discordUsername || "" : "", discordLinked: acct ? !!acct.discordId : false, discordRequired });
+    return json({ token: sign(exp, tokRole), role: perms.has("site") ? "admin" : "staff", perms: [...perms], who, title, expires: exp, acct: !!acct, wings: wingRoles(acct, perms), wingHead: await wingHeadOf(acct), trainer: !!(acct && acct.trainer) });
   }
   if (uname) {
     const hint = await signupHint(uname, String(body.password ?? "")).catch(() => null);
@@ -1158,18 +1155,6 @@ async function handleCreateStrike(req) {
   trimLog(L);
   await saveLedger(ledger);
   await addHist(made.map((s) => ({ memberId: sol.id, t: s.at, delta: -s.deducted, kind: "strike", what: "ستريك " + s.code, by: issuer, ref: s.id })));
-  // بوت الديسكورد: إعلان الستريك بروم مخصّص (إن ضُبط) + رسالة خاصة للشخص نفسه بحسابه — صامت الفشل بالكامل
-  if (made.length) {
-    const accsForNotify = await loadAccounts();
-    const linkedSol = accsForNotify.list.find((a) => (memberOfAccount(content, a) || {}).id === sol.id);
-    const actorForAnnounce = await actorOf(req);
-    const actorAccForAnnounce = await accountOf(req);
-    await discordAnnounceStrike({
-      actorAcc: actorAccForAnnounce, actorName: actorForAnnounce.name,
-      soldierName: sol.name, soldierDiscordId: (linkedSol || {}).discordId || "",
-      codes: made.map((s) => s.code), reason,
-    });
-  }
   return json({ strike: made[0], strikes: made, skipped, ledgerVersion: ledger.version, ledger: ledger.data });
 }
 
@@ -1241,7 +1226,7 @@ async function loadAccounts() {
   return rec && Array.isArray(rec.list) ? rec : { list: [] };
 }
 const cleanCustomPerms = (x) => Array.isArray(x) ? x.slice(0, 40).map((it) => ({ name: norm(it && it.name).slice(0, 60), on: !!(it && it.on) })).filter((it) => it.name) : undefined;
-const pubAcc = (a) => ({ id: a.id, username: a.username, display: a.display, rank: a.rank || "", discord: a.discord || "", discordId: a.discordId || "", discordUsername: a.discordUsername || "", memberId: a.memberId || "", teams: Array.isArray(a.teams) ? a.teams : null, wings: wingRoles(a, accPerms(a)) || {}, customPerms: Array.isArray(a.customPerms) ? a.customPerms : [], trainer: !!a.trainer, role: a.role || "affairs", perms: [...accPerms(a)], created: a.created , disabled: !!a.disabled, reqTeams: Array.isArray(a.reqTeams) ? a.reqTeams : [], reqAccounts: !!a.reqAccounts, position: POSITION_KEYS.includes(normPosition(a.position)) ? normPosition(a.position) : "", responsibility: POSITION_LABEL[normPosition(a.position)] || "" });
+const pubAcc = (a) => ({ id: a.id, username: a.username, display: a.display, rank: a.rank || "", discord: a.discord || "", memberId: a.memberId || "", teams: Array.isArray(a.teams) ? a.teams : null, wings: wingRoles(a, accPerms(a)) || {}, customPerms: Array.isArray(a.customPerms) ? a.customPerms : [], trainer: !!a.trainer, role: a.role || "affairs", perms: [...accPerms(a)], created: a.created , disabled: !!a.disabled, reqTeams: Array.isArray(a.reqTeams) ? a.reqTeams : [], reqAccounts: !!a.reqAccounts, position: POSITION_KEYS.includes(normPosition(a.position)) ? normPosition(a.position) : "", responsibility: POSITION_LABEL[normPosition(a.position)] || "" });
 const cleanPerms = (x) => (Array.isArray(x) ? [...new Set(x.map(String).filter((p) => ALL_PERMS.includes(p)))] : null);
 // الونقات في الحساب: { wingId: "member" | "supervisor" | "deputy" | "chief" }  ("lead" القديمة = chief)
 const WING_RANK = { member: 1, supervisor: 2, deputy: 3, chief: 4 };
@@ -1289,12 +1274,6 @@ async function handleAccounts(req, path) {
     if (w) a.wings = w;
     const mid = cleanMemberId(body.memberId);
     if (mid) a.memberId = mid;
-    const didRaw0 = String(body.discordId || "").trim();
-    if (didRaw0) {
-      if (!/^\d{5,25}$/.test(didRaw0)) return json({ error: "bad_discord_id" }, 400);
-      if (accs.list.some((x) => x.discordId === didRaw0)) return json({ error: "discord_taken" }, 409);
-      a.discordId = didRaw0;
-    }
     const cp0 = cleanCustomPerms(body.customPerms);
     if (cp0) a.customPerms = cp0;
     if (Array.isArray(body.reqTeams)) { const rt = cleanTeamIds(body.reqTeams); if (rt.length) a.reqTeams = rt; }
@@ -1325,17 +1304,7 @@ async function handleAccounts(req, path) {
     if (body.teams !== undefined) { if (Array.isArray(body.teams)) a.teams = cleanTeamIds(body.teams); else delete a.teams; }
     if (body.wings !== undefined) {
       const w = cleanWings(body.wings); if (!w) return json({ error: "bad_wings" }, 400);
-      const prevWings = a.wings || {};
       a.wings = w;
-      // بوت الديسكورد: هذا المسار (تعديل حساب من الأدمن) ما كان يبلّغ الديسكورد عن تغيير اليونت —
-      // نفس الشي اللي تسويه handleWingAccess بالضبط (نشوف الفرق بين اليونتات القديمة والجديدة لكل فرقة).
-      if (a.discordId) {
-        const ids = new Set([...Object.keys(prevWings), ...Object.keys(w)].filter((k) => k !== "*"));
-        for (const wid of ids) {
-          const had = !!prevWings[wid], has = !!w[wid];
-          if (had !== has) await discordSyncWing(a.discordId, wid, has);
-        }
-      }
       // مزامنة جوجل شيتس: اليونت الأساسي للعضو تغيّر — نحدّث خانة "Section" بالجدول الخارجي
       if (a.memberId) {
         const recS = await loadContentRecord(req);
@@ -1346,18 +1315,6 @@ async function handleAccounts(req, path) {
     if (body.reqTeams !== undefined) { if (Array.isArray(body.reqTeams)) a.reqTeams = cleanTeamIds(body.reqTeams); else delete a.reqTeams; }
     if (body.reqAccounts !== undefined) { if (body.reqAccounts) a.reqAccounts = true; else delete a.reqAccounts; }
     if (body.memberId !== undefined) { const mid = cleanMemberId(body.memberId); if (mid) a.memberId = mid; else delete a.memberId; }
-    // آيدي ديسكورد يدوي (للأدمن فقط — أصلاً كل handleAccounts محصور بصلاحية site): لمن ما يعرف الشخص كيف
-    // يربط حسابه بنفسه بالديسكورد. بعد ما يُضبط هنا، يصير عليه بالضبط كل ما يصير على أي حساب مربوط عادي
-    // (رسائل الترقية/الستريك/الفصل، مزامنة الرول، مزامنة المسؤوليات...) — لأن كل تلك الأمور تتحقق من discordId فقط.
-    if (body.discordId !== undefined) {
-      const didRaw = String(body.discordId || "").trim();
-      if (!didRaw) { delete a.discordId; delete a.discordUsername; delete a.discordAvatar; }
-      else {
-        if (!/^\d{5,25}$/.test(didRaw)) return json({ error: "bad_discord_id" }, 400);
-        if (accs.list.some((x) => x.id !== a.id && x.discordId === didRaw)) return json({ error: "discord_taken" }, 409);
-        a.discordId = didRaw;
-      }
-    }
     if (body.perms !== undefined) {
       const np = cleanPerms(body.perms);
       if (!np) return json({ error: "bad_perms" }, 400);
@@ -1389,9 +1346,6 @@ async function handleAccounts(req, path) {
 // الشخص يكتب: اسمه داخل الرول + الديسكورد + رتبته + كلمة السر. الأدمن يقبل ويحدد الصلاحيات.
 // بعد القبول يدخل باسمه داخل الرول (اسم المستخدم) وكلمة السر. كلمة السر تُحفظ مشفّرة فقط.
 const signupStore = () => getStore({ name: "lspd-signup", consistency: "strong" });
-// توكنات ربط ديسكورد مؤقتة (صادرة بعد موافقة OAuth2 فعلية من الشخص على discord.com) — تُستهلك مرة واحدة فقط
-// (تُحذف فور استخدامها بطلب إنشاء الحساب) وتنتهي صلاحيتها تلقائياً بعد 15 دقيقة (نتحقق من الوقت يدوياً، لا TTL حقيقي هنا).
-const discordVerifyStore = () => getStore({ name: "lspd-discord-verify", consistency: "strong" });
 const MAX_ACCOUNTS = 200;
 const ROLE_KEYS = ["chief", "affairs", "academy", "units", "justice", "detective"];
 // اسم الدخول = الاسم داخل الرول بحروف صغيرة ومسافات موحّدة
@@ -1412,16 +1366,8 @@ async function handleSignupSubmit(req) {
   if (pw.length < 6 || pw.length > 100) return json({ error: "bad_password" }, 400);
   const transferring = norm(body.transferring) === "transfer" ? "transfer" : norm(body.transferring) === "local" ? "local" : "";
   if (!transferring) return json({ error: "bad_transferring" }, 400);
-  // ربط الديسكورد إلزامي بطلب إنشاء الحساب نفسه (قبل القبول حتى): verifyToken يصدر فقط من OAuth2 فعلي
-  // كاملة موافقته من الشخص نفسه على discord.com (راجع handleDiscordIdentify) — يُستهلك مرة واحدة ويُحذف فوراً،
-  // فما يقدر أي شخص يزوّر آيدي ديسكورد ثاني بمجرد كتابة نص بالطلب.
-  const verifyToken = String(body.verifyToken || "");
-  const dv = verifyToken ? await discordVerifyStore().get(verifyToken, { type: "json" }).catch(() => null) : null;
-  if (!dv || Date.now() - new Date(dv.at).getTime() > 15 * 60 * 1000) return json({ error: "bad_discord" }, 400);
-  await discordVerifyStore().delete(verifyToken);
-  const discordId = String(dv.discordId || "");
-  const discord = norm(dv.discordUsername).slice(0, 60);
-  if (!discordId || !discord) return json({ error: "bad_discord" }, 400);
+  const discord = norm(body.discord).slice(0, 60);
+  if (discord.length < 2) return json({ error: "bad_discord" }, 400);
   const rec = await loadContentRecord(req);
   if (!rec) return json({ error: "no_content" }, 503);
   const rank = signupRankList(rec.content).find((r) => r === norm(body.rank));
@@ -1435,7 +1381,7 @@ async function handleSignupSubmit(req) {
   const salt = crypto.randomBytes(16);
   const id = newId("u");
   await signupStore().setJSON(id, {
-    id, at: new Date().toISOString(), status: "pending", icName, discord, discordId, rank, username, transferring,
+    id, at: new Date().toISOString(), status: "pending", icName, discord, rank, username, transferring,
     salt: salt.toString("base64"), hash: SCRYPT(pw, salt).toString("base64"),
   });
   return json({ ok: true });
@@ -1472,10 +1418,6 @@ async function handleSignupAccept(req, id) {
     role: ROLE_KEYS.includes(body.role) ? body.role : "custom", perms, created: new Date().toISOString(),
     salt: r.salt, hash: r.hash, fromSignup: r.id,
   };
-  // ربط ديسكورد الحساب تلقائياً من لحظة إنشائه — موثّق فعلياً (موافقة OAuth2 حقيقية وقت تقديم الطلب نفسه،
-  // راجع handleDiscordIdentify)، مو نص حر. إذا نفس آيدي الديسكورد مربوط بحساب آخر مسبقاً (نادر) نتجاهل الربط هنا
-  // صامتاً تجنّباً لتضارب الحسابات — يقدر يربطه يدوياً بعدين من شاشته لو احتاج.
-  if (r.discordId && !accs.list.some((x) => x.discordId === r.discordId)) a.discordId = r.discordId;
   if (Array.isArray(body.teams)) a.teams = cleanTeamIds(body.teams);
   const w = cleanWings(body.wings);
   if (w) a.wings = w;
@@ -1573,11 +1515,8 @@ async function handleSignupAccept(req, id) {
   if (a.memberId) {
     const recG = await loadContentRecord(req);
     const snapG = recG ? rosterSnapshot(recG.content, a.memberId) : null;
-    if (snapG) await sheetSyncPush({ badge: snapG.badge, name: snapG.name, rank: snapG.rank, section: await primaryUnitNameOf(a), discord: a.discordUsername || "", discordId: a.discordId || "" });
+    if (snapG) await sheetSyncPush({ badge: snapG.badge, name: snapG.name, rank: snapG.rank, section: await primaryUnitNameOf(a), discord: a.discord || undefined });
   }
-  // بوت الديسكورد: رسالة خاصة (DM) تلقائية لصاحب الطلب عند قبول حسابه — آيدي ديسكورده موثّق فعلياً (OAuth2 وقت
-  // التقديم)، فما نحتاج أي مطابقة أسماء. لا نرسل كلمة السر أبداً (محفوظة هاش فقط، ولا نعرفها حتى نحن).
-  if (a.discordId) await discordDM(a.discordId, `✅ تم قبول طلب إنشاء حسابك بموقع LSPD\nاسمك بالرول بلاي: **${a.display}**\nاسم المستخدم لتسجيل الدخول: **${a.username}**\nسجّل دخولك بنفس كلمة المرور اللي اخترتها عند تعبئة طلب التسجيل.`);
   delete r.salt; delete r.hash;
   r.status = "accepted"; r.accountId = a.id; r.perms = perms;
   r.decidedAt = new Date().toISOString(); r.decidedBy = (await actorOf(req)).name;
@@ -2196,26 +2135,15 @@ async function handlePromote(req, preBody) {
   const list = await loadPromotions();
   list.unshift(item);
   await site().setJSON("promotions", { list: list.slice(0, 1000) });
-  // بوت الديسكورد: مزامنة الرول (رتبة قديمة → جديدة حسب جدول discord-config) + النيكنيم — صامت الفشل
   const accsForSync = await loadAccounts();
   const linkedForSync = accsForSync.list.filter((a) => (memberOfAccount(content, a) || {}).id === memberId);
-  for (const a of linkedForSync) if (a.discordId) await discordSyncRoleAndNick(a.discordId, fromRank, toRank, name, await primaryUnitNameOf(a));
-  // بوت الديسكورد: إعلان الترقية بروم مخصّص (إن ضُبط) — يمنشن اللي رقّى واللي تّرقى — صامت الفشل
-  const actorForAnnounce = await actorOf(req);
-  const actorAccForAnnounce = await accountOf(req);
-  const promotedDiscordId = (linkedForSync.find((a) => a.discordId) || {}).discordId || "";
-  await discordAnnouncePromotion({
-    actorAcc: actorAccForAnnounce, actorName: actorForAnnounce.name, fromRank, toRank,
-    promotedName: name, promotedDiscordId,
-  });
   // مزامنة جوجل شيتس: الرتبة والشارة تغيّرت بالترقية — ننعكسها بالجدول الخارجي
   {
     const syncAcc = linkedForSync[0];
     await sheetSyncPush({
       badge: badgeTo, name, rank: toRank,
       section: syncAcc ? await primaryUnitNameOf(syncAcc) : undefined,
-      discord: syncAcc ? (syncAcc.discordUsername || "") : undefined,
-      discordId: syncAcc ? (syncAcc.discordId || "") : undefined,
+      discord: syncAcc ? (syncAcc.discord || undefined) : undefined,
     });
   }
   return json({ promotion: item });
@@ -2834,7 +2762,6 @@ async function handleTeams(req, id) {
       if (a.wings && a.wings[id]) {
         delete a.wings[id];
         touched = true;
-        if (a.discordId) await discordSyncWing(a.discordId, id, false); // الفرقة انحذفت كلها: نشيل الرول من جميع أعضائها
       }
     }
     if (touched) await site().setJSON("affairs-accounts", accs);
@@ -2879,8 +2806,6 @@ async function handleWingAccess(req, id, targetId) {
   if (role) cur[id] = role; else delete cur[id];
   a.wings = cur;
   await site().setJSON("affairs-accounts", accs);
-  // بوت الديسكورد: نضيف/نشيل رول الونق بالديسكورد فقط (بدون تغيير النيكنيم) — صامت الفشل
-  if (a.discordId) await discordSyncWing(a.discordId, id, !!role);
   // مزامنة جوجل شيتس: نحدّث خانة "Section" بالجدول الخارجي
   if (a.memberId) {
     const recW = await loadContentRecord(req);
@@ -3563,13 +3488,6 @@ async function handleDismiss(req) {
   // 3) الحساب: يفقد كل الصلاحيات والفِرق
   for (const a of linked) { a.perms = []; a.role = "custom"; delete a.wings; delete a.teams; delete a.memberId; a.dismissed = { at, by, reason }; }
   if (linked.length) await site().setJSON("affairs-accounts", accs);
-  // بوت الديسكورد: ما يسوي كيك (بطلب صريح) — بس يشيل رول رتبته ويعطيه رول "Fired" بدلها، صامت الفشل
-  for (const a of linked) if (a.discordId) await discordMarkFired(a.discordId, m.rank);
-  // بوت الديسكورد: إعلان الفصل بروم مخصّص (إن ضُبط) — صامت الفشل بالكامل
-  await discordAnnounceFire({
-    actorAcc: await accountOf(req), actorName: by, memberName: m.name,
-    memberDiscordId: (linked.find((a) => a.discordId) || {}).discordId || "", reason,
-  });
   // 4) إجازاته المقبولة تنتهي
   for (const v of await listBy(leaveStore(), "v-")) {
     if (v.status === "approved" && v.member && v.member.id === m.id) { v.status = "ended"; v.endedBy = by; v.endedAt = at; await leaveStore().setJSON(v.id, v); }
@@ -3622,11 +3540,6 @@ async function handleDismissUndo(req, id) {
       delete a.dismissed;
     }
     await site().setJSON("affairs-accounts", accs);
-    // بوت الديسكورد: يشيل رول "Fired" ويرجّع رول رتبته — صامت الفشل
-    for (const snap of r.accountsSnapshot) {
-      const a = accs.list.find((x) => x.id === snap.id);
-      if (a && a.discordId) await discordUnmarkFired(a.discordId, r.member.rank);
-    }
   }
   r.undone = { at: new Date().toISOString(), by: (await actorOf(req)).name };
   await st.setJSON(id, r);
@@ -3662,272 +3575,7 @@ async function handlePointsLog(req, memberId) {
   return json({ history: await historyOf(memberId, await loadLedger()) });
 }
 
-// ===================== تكامل بوت الديسكورد =====================
-// الفكرة: كل عسكري يربط حسابه بالديسكورد مرة وحدة (زر "ربط حساب الديسكورد" وهو مسجّل دخول بالموقع) عبر
-// OAuth2 الرسمي من ديسكورد نفسه — فنحصل آيديه الرقمي الحقيقي المؤكّد (وليس اسم مكتوب يدوياً ممكن يكون غلط
-// أو مزيّف). من تلك اللحظة، أي إجراء يصير على حسابه بالموقع (ترقية/تنزيل، فصل) يستخدم هذا الآيدي المحفوظ
-// لتنفيذ نفس الشي بالديسكورد عبر البوت. التوكنات (البوت + العميل) بمتغيرات البيئة فقط (ما تُحفظ أي سر بالكود
-// ولا بقاعدة البيانات)؛ أما الإعدادات غير الحساسة (معرّف السيرفر + جدول الرتبة↔الرول) فتُحفظ بمخزن الموقع
-// نفسه عبر «discord-config» ويضبطها الأدمن فقط — وتبدأ "enabled:false" افتراضياً فلا يسوّي البوت أي إجراء
-// حقيقي إلى أن يُفعَّل صراحة على سيرفر محدَّد بالآيدي.
-function discordBotToken() { return getEnv("DISCORD_BOT_TOKEN"); }
-function discordClientId() { return getEnv("DISCORD_CLIENT_ID"); }
-function discordClientSecret() { return getEnv("DISCORD_CLIENT_SECRET"); }
-function discordRedirectUri() { return getEnv("DISCORD_REDIRECT_URI"); }
-
-// نداء عام لـ Discord REST API بتوكن البوت — يُستخدم لكل العمليات الإدارية (كيك/رول/نيكنيم/رسالة خاصة).
-// لا يرمي استثناء أبداً (يرجّع null عند أي فشل) حتى ما ينكسر أي إجراء أساسي بالموقع (ترقية/فصل) بسبب مشكلة
-// بالديسكورد (توكن منتهي، صلاحية ناقصة للبوت، السيرفر غير موجود، إلخ) — نسجّل الخطأ بالكونسول فقط.
-async function discordApi(path, method, body) {
-  const token = discordBotToken();
-  if (!token) return null;
-  try {
-    const r = await fetch(`https://discord.com/api/v10/${path}`, {
-      method: method || "GET",
-      headers: { authorization: `Bot ${token}`, "content-type": "application/json" },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-    if (r.status === 204) return { ok: true };
-    const data = await r.json().catch(() => null);
-    if (!r.ok) { console.error("discordApi", method, path, r.status, data); return null; }
-    return data;
-  } catch (e) { console.error("discordApi failed", method, path, e); return null; }
-}
-
-async function loadDiscordConfig() {
-  const rec = await site().get("discord-config", { type: "json" }).catch(() => null);
-  const base = { enabled: false, guildId: "", roleMap: {}, firedRoleId: "", promoteChannelId: "", strikeChannelId: "", fireChannelId: "", wingRoleMap: {}, positionRoleMap: {} };
-  return rec && typeof rec === "object" ? { ...base, ...rec } : base;
-}
-async function saveDiscordConfig(cfg) { await site().setJSON("discord-config", cfg); }
-
-// إعدادات الربط (أدمن فقط): تفعيل/تعطيل، معرّف السيرفر، جدول الرتبة (بالاسم كما بجدول الأفراد) إلى آيدي
-// الرول، وآيدي رول "Fired" (يُعطى للحساب بدل أي كيك عند الفصل بالموقع — بطلب صريح من العميل).
-async function handleDiscordConfig(req) {
-  if (!(await adminOk(req))) return json({ error: "unauthorized" }, 401);
-  if (req.method === "GET") return json({ config: await loadDiscordConfig(), clientConfigured: !!(discordBotToken() && discordClientId()) });
-  if (req.method !== "PUT") return json({ error: "not_found" }, 404);
-  let body = {};
-  try { body = await req.json(); } catch { return json({ error: "bad_json" }, 400); }
-  const cfg = {
-    enabled: !!body.enabled,
-    guildId: /^\d{5,25}$/.test(String(body.guildId || "")) ? String(body.guildId) : "",
-    roleMap: body.roleMap && typeof body.roleMap === "object" && !Array.isArray(body.roleMap)
-      ? Object.fromEntries(Object.entries(body.roleMap).filter(([k, v]) => k && /^\d{5,25}$/.test(String(v))).map(([k, v]) => [norm(k), String(v)]))
-      : {},
-    firedRoleId: /^\d{5,25}$/.test(String(body.firedRoleId || "")) ? String(body.firedRoleId) : "",
-    promoteChannelId: /^\d{5,25}$/.test(String(body.promoteChannelId || "")) ? String(body.promoteChannelId) : "",
-    strikeChannelId: /^\d{5,25}$/.test(String(body.strikeChannelId || "")) ? String(body.strikeChannelId) : "",
-    fireChannelId: /^\d{5,25}$/.test(String(body.fireChannelId || "")) ? String(body.fireChannelId) : "",
-    wingRoleMap: body.wingRoleMap && typeof body.wingRoleMap === "object" && !Array.isArray(body.wingRoleMap)
-      ? Object.fromEntries(Object.entries(body.wingRoleMap).filter(([k, v]) => /^[a-z0-9_-]{1,24}$/.test(String(k)) && /^\d{5,25}$/.test(String(v))).map(([k, v]) => [String(k), String(v)]))
-      : {},
-    positionRoleMap: body.positionRoleMap && typeof body.positionRoleMap === "object" && !Array.isArray(body.positionRoleMap)
-      ? Object.fromEntries(Object.entries(body.positionRoleMap).filter(([k, v]) => POSITION_KEYS.includes(String(k)) && /^\d{5,25}$/.test(String(v))).map(([k, v]) => [String(k), String(v)]))
-      : {},
-  };
-  await saveDiscordConfig(cfg);
-  return json({ config: cfg });
-}
-
-// تحديث يدوي (بزر "تحديث من الديسكورد الآن"): يقرأ أعضاء السيرفر وروله الحالية من ديسكورد نفسه، ولكل حساب
-// بالموقع مربوط فعلياً بديسكورد (discordId — لا يربط إلا بعد تسجيل دخول حقيقي بالموقع) يحدّد "position" المطابق
-// حسب positionRoleMap، ويضبطه أو يشيله تلقائياً (بالضبط مثل روله الحالي بالديسكورد — لا أكثر ولا أقل).
-// ملاحظة: يتطلب تفعيل "Server Members Intent" لبوت الديسكورد من بوابة المطورين (Bot ← Privileged Gateway Intents).
-async function handleDiscordSyncPositions(req) {
-  if (!(await can(req, "site"))) return json({ error: "unauthorized" }, 401);
-  const cfg = await loadDiscordConfig();
-  if (!cfg.enabled || !cfg.guildId) return json({ error: "not_configured" }, 400);
-  const map = cfg.positionRoleMap || {};
-  const posForRole = {};
-  for (const [pos, roleId] of Object.entries(map)) if (roleId) posForRole[roleId] = pos;
-  if (!Object.keys(posForRole).length) return json({ error: "no_position_roles" }, 400);
-  let members = [];
-  let after = "0";
-  for (let i = 0; i < 10; i++) {
-    const batch = await discordApi(`guilds/${cfg.guildId}/members?limit=1000&after=${after}`);
-    if (!Array.isArray(batch) || !batch.length) break;
-    members = members.concat(batch);
-    if (batch.length < 1000) break;
-    after = batch[batch.length - 1].user.id;
-  }
-  if (!members.length) return json({ error: "discord_failed" }, 502);
-  const roleOfDiscordId = new Map();
-  for (const m of members) {
-    if (!m || !m.user || !m.user.id) continue;
-    const found = POSITION_KEYS.find((pos) => (m.roles || []).includes(map[pos]));
-    if (found) roleOfDiscordId.set(m.user.id, found);
-  }
-  const accs = await loadAccounts();
-  let updated = 0;
-  const details = [];
-  let wHeads = null;
-  let wingsChanged = false;
-  for (const a of accs.list) {
-    if (!a.discordId) continue;
-    const next = roleOfDiscordId.get(a.discordId) || "";
-    const prev = POSITION_KEYS.includes(normPosition(a.position)) ? normPosition(a.position) : "";
-    if (next === prev) continue;
-    if (next) a.position = next; else delete a.position;
-    updated++;
-    if (POSITION_LSPD_WING[prev] || POSITION_LSPD_WING[next]) {
-      if (!wHeads) wHeads = await loadLspdWings();
-      syncPositionWingHead(wHeads, a.id, prev, next);
-      wingsChanged = true;
-    }
-    details.push(`${a.display}: ${POSITION_LABEL[prev] || "—"} ← ${POSITION_LABEL[next] || "بدون مسؤولية"}`);
-  }
-  if (updated) await site().setJSON("affairs-accounts", accs);
-  if (wingsChanged) await saveLspdWings(wHeads);
-  return json({ ok: true, updated, details, accounts: accs.list.map(pubAcc) });
-}
-
-// رابط Discord OAuth2 (identify فقط — بدون إيميل ولا أي معلومة حساسة) يفتحه العسكري وهو مسجّل دخول بالموقع.
-async function handleDiscordOAuthUrl(req) {
-  const acc = await accountOf(req);
-  if (!acc) return json({ error: "unauthorized" }, 401);
-  const cid = discordClientId(), redirect = discordRedirectUri();
-  if (!cid || !redirect) return json({ error: "not_configured" }, 503);
-  const url = `https://discord.com/api/oauth2/authorize?client_id=${encodeURIComponent(cid)}&redirect_uri=${encodeURIComponent(redirect)}&response_type=code&scope=identify`;
-  return json({ url });
-}
-
-// نفس رابط OAuth2 أعلاه، لكن بدون شرط تسجيل الدخول — يُستخدم من نموذج «طلب إنشاء حساب» نفسه (الشخص أصلاً
-// ما عنده حساب بالموقع بعد، فما نقدر نطلب منه تسجيل دخول أول). يفتح نافذة موافقة ديسكورد الحقيقية فقط (identify).
-async function handleDiscordOAuthUrlSignup(req) {
-  const cid = discordClientId(), redirect = discordRedirectUri();
-  if (!cid || !redirect) return json({ error: "not_configured" }, 503);
-  const url = `https://discord.com/api/oauth2/authorize?client_id=${encodeURIComponent(cid)}&redirect_uri=${encodeURIComponent(redirect)}&response_type=code&scope=identify`;
-  return json({ url });
-}
-
-// يبادل code (بعد موافقة الشخص على discord.com) بآيدي/يوزرنيم ديسكورده الحقيقيين — بدون أي حساب بالموقع ولا
-// أي تخزين دائم. يُصدر توكن مؤقت (verifyToken) يُستخدم مرة واحدة فقط بطلب إنشاء الحساب (handleSignupSubmit)
-// — هذا يمنع أي شخص من "تزوير" آيدي ديسكورد ثاني بمجرد كتابة نص؛ لازم موافقة OAuth2 فعلية حقيقية من نفسه.
-async function handleDiscordIdentify(req) {
-  let body = {};
-  try { body = await req.json(); } catch { return json({ error: "bad_json" }, 400); }
-  const code = String(body.code || "");
-  if (!code) return json({ error: "bad_code" }, 400);
-  const cid = discordClientId(), secret = discordClientSecret(), redirect = discordRedirectUri();
-  if (!cid || !secret || !redirect) return json({ error: "not_configured" }, 503);
-  let tok = null;
-  try {
-    const r = await fetch("https://discord.com/api/oauth2/token", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ client_id: cid, client_secret: secret, grant_type: "authorization_code", code, redirect_uri: redirect }),
-    });
-    tok = await r.json().catch(() => null);
-    if (!r.ok || !tok || !tok.access_token) { console.error("discord/identify token_exchange_failed", r.status, JSON.stringify(tok), "redirect_uri_used=", redirect); return json({ error: "oauth_failed" }, 400); }
-  } catch (e) { console.error("discord/identify token_exchange_exception", String(e)); return json({ error: "oauth_failed" }, 400); }
-  let me = null;
-  try {
-    const r = await fetch("https://discord.com/api/v10/users/@me", { headers: { authorization: `Bearer ${tok.access_token}` } });
-    me = await r.json().catch(() => null);
-    if (!r.ok || !me || !me.id) { console.error("discord/identify userinfo_failed", r.status, JSON.stringify(me)); return json({ error: "oauth_failed" }, 400); }
-  } catch (e) { console.error("discord/identify userinfo_exception", String(e)); return json({ error: "oauth_failed" }, 400); }
-  const discordUsername = me.username + (me.discriminator && me.discriminator !== "0" ? "#" + me.discriminator : "");
-  const verifyToken = newId("dv");
-  await discordVerifyStore().setJSON(verifyToken, { at: new Date().toISOString(), discordId: me.id, discordUsername });
-  return json({ ok: true, verifyToken, discordUsername });
-}
-
-// الخطوة الثانية: الموقع يستلم code من ديسكورد (بعد موافقة العسكري) ويبادله بآيدي/يوزرنيم الديسكورد الحقيقيين،
-// ويربطهم بحسابه بالموقع. أول ربط لأي حساب يُرسل له رسالة خاصة ترحيبية فيها يوزره بالموقع (كلمة السر ما نقدر
-// نرسلها لأننا لا نحتفظ بها كنص صريح أبداً — فقط هاش — فيُطلب منه يسجّل دخول بنفس الكلمة اللي اختارها هو).
-async function handleDiscordLink(req) {
-  const acc = await accountOf(req);
-  if (!acc) return json({ error: "unauthorized" }, 401);
-  let body = {};
-  try { body = await req.json(); } catch { return json({ error: "bad_json" }, 400); }
-  const code = String(body.code || "");
-  if (!code) return json({ error: "bad_code" }, 400);
-  const cid = discordClientId(), secret = discordClientSecret(), redirect = discordRedirectUri();
-  if (!cid || !secret || !redirect) return json({ error: "not_configured" }, 503);
-  let tok = null;
-  try {
-    const r = await fetch("https://discord.com/api/oauth2/token", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ client_id: cid, client_secret: secret, grant_type: "authorization_code", code, redirect_uri: redirect }),
-    });
-    tok = await r.json().catch(() => null);
-    if (!r.ok || !tok || !tok.access_token) { console.error("discord/link token_exchange_failed", r.status, JSON.stringify(tok), "redirect_uri_used=", redirect); return json({ error: "oauth_failed" }, 400); }
-  } catch (e) { console.error("discord/link token_exchange_exception", String(e)); return json({ error: "oauth_failed" }, 400); }
-  let me = null;
-  try {
-    const r = await fetch("https://discord.com/api/v10/users/@me", { headers: { authorization: `Bearer ${tok.access_token}` } });
-    me = await r.json().catch(() => null);
-    if (!r.ok || !me || !me.id) { console.error("discord/link userinfo_failed", r.status, JSON.stringify(me)); return json({ error: "oauth_failed" }, 400); }
-  } catch (e) { console.error("discord/link userinfo_exception", String(e)); return json({ error: "oauth_failed" }, 400); }
-  const accs = await loadAccounts();
-  if (accs.list.some((a) => a.id !== acc.id && a.discordId === me.id)) return json({ error: "discord_taken" }, 409);
-  const live = accs.list.find((a) => a.id === acc.id);
-  if (!live) return json({ error: "unauthorized" }, 401);
-  const firstLink = !live.discordId;
-  live.discordId = me.id;
-  live.discordUsername = me.username + (me.discriminator && me.discriminator !== "0" ? "#" + me.discriminator : "");
-  live.discordAvatar = me.avatar || "";
-  await site().setJSON("affairs-accounts", accs);
-  // مزامنة جوجل شيتس: الحساب ربط ديسكورده الحين — نحدّث اسم المستخدم وآيدي الديسكورد بالجدول الخارجي
-  if (live.memberId) {
-    const recD = await loadContentRecord(req);
-    const snapD = recD ? rosterSnapshot(recD.content, live.memberId) : null;
-    if (snapD) await sheetSyncPush({ badge: snapD.badge, name: snapD.name, discord: live.discordUsername || "", discordId: live.discordId || "" });
-  }
-  if (firstLink) {
-    await discordApi(`users/@me/channels`, "POST", { recipient_id: me.id }).then((dm) => dm && dm.id && discordApi(`channels/${dm.id}/messages`, "POST", {
-      content: `مرحباً ${live.display} 👋\nتم ربط حسابك بالديسكورد بنجاح ✓\nاسم المستخدم حقك بموقع LSPD: **${live.username}**\nسجّل دخولك بنفس كلمة المرور اللي اخترتها عند التسجيل.`,
-    }));
-  }
-  return json({ ok: true, discordUsername: live.discordUsername });
-}
-
-async function handleDiscordUnlink(req) {
-  const acc = await accountOf(req);
-  if (!acc) return json({ error: "unauthorized" }, 401);
-  const accs = await loadAccounts();
-  const live = accs.list.find((a) => a.id === acc.id);
-  if (!live) return json({ error: "unauthorized" }, 401);
-  delete live.discordId; delete live.discordUsername; delete live.discordAvatar;
-  await site().setJSON("affairs-accounts", accs);
-  return json({ ok: true });
-}
-
-// --- إجراءات البوت الفعلية (تُستدعى من نقاط أخرى بالكود: الفصل والترقية) ---
-// كل دالة هنا "صامتة الفشل" عمداً: لو الإعداد مو مفعّل، أو الحساب غير مربوط، أو فشل نداء الديسكورد لأي سبب،
-// الإجراء الأساسي بالموقع (الفصل/الترقية) يكمل طبيعياً بدون أي تأثير — الديسكورد طبقة إضافية فقط لا شرط أساسي.
-// الفصل بالموقع ما يسوي كيك — يشيل رول رتبته الحالية (إن وجدت بالجدول) ويعطيه رول "Fired" بدلها.
-async function discordMarkFired(discordId, rank) {
-  const cfg = await loadDiscordConfig();
-  if (!cfg.enabled || !cfg.guildId || !discordId) return;
-  const rankRole = cfg.roleMap[norm(rank)];
-  if (rankRole) await discordApi(`guilds/${cfg.guildId}/members/${discordId}/roles/${rankRole}`, "DELETE");
-  if (cfg.firedRoleId) await discordApi(`guilds/${cfg.guildId}/members/${discordId}/roles/${cfg.firedRoleId}`, "PUT");
-}
-// إلغاء الفصل: يشيل رول "Fired" ويرجّع رول رتبته (نفس الرتبة اللي كان فيها وقت الفصل).
-async function discordUnmarkFired(discordId, rank) {
-  const cfg = await loadDiscordConfig();
-  if (!cfg.enabled || !cfg.guildId || !discordId) return;
-  if (cfg.firedRoleId) await discordApi(`guilds/${cfg.guildId}/members/${discordId}/roles/${cfg.firedRoleId}`, "DELETE");
-  const rankRole = cfg.roleMap[norm(rank)];
-  if (rankRole) await discordApi(`guilds/${cfg.guildId}/members/${discordId}/roles/${rankRole}`, "PUT");
-}
-// نيكنيم بصيغة "اليونت | الاسم" (اليونت أقصى اليسار، فاصل |) — يقص من الاسم إذا زاد عن حد 32 حرف لديسكورد
-// (يحافظ على اسم اليونت كاملاً قدر الإمكان). ما فيه يونت ← الاسم فقط بدون فاصل.
-function discordNickFor(unitName, name) {
-  const u = String(unitName || "").trim();
-  const n = String(name || "").trim();
-  if (!u) return n.slice(0, 32);
-  const sep = " | ";
-  const full = u + sep + n;
-  if (full.length <= 32) return full;
-  const avail = 32 - u.length - sep.length;
-  return avail > 1 ? u + sep + n.slice(0, avail) : full.slice(0, 32);
-}
-// اسم أول ونق (فرقة خاصة: SWAT / Gang Unit / Detective / …) العضو منتسب له فعلياً، أو "" إن ماكان منتسب لأي
-// ونق (أو كان أدمن كامل الصلاحيات، اللي ماله ونق واحد محدد). يُستخدم فقط لتكوين نيكنيم الديسكورد.
+// اسم أول ونق العضو منتسب له فعلياً، أو "" — يُستخدم بمزامنة جدول جوجل شيتس (خانة Section).
 async function primaryUnitNameOf(acc) {
   if (!acc) return "";
   const roles = wingRoles(acc, accPerms(acc));
@@ -3938,117 +3586,6 @@ async function primaryUnitNameOf(acc) {
   const w = wings.find((x) => x.id === ids[0]);
   return w ? w.name : "";
 }
-// مزامنة رول "اليونت" (الونق/الفرقة الخاصة: SWAT / Gang Unit / Detective / …) بالديسكورد فقط — بدون أي لمس
-// للنيكنيم أبداً (النيكنيم يتغيّر فقط عند الترقية الفعلية، بطلب العميل صراحة). لما يُعطى عضو ونق بالموقع
-// نضيف له رول الونق المطابق بالديسكورد (إن ضُبط بالجدول discord-config.wingRoleMap)، ولما يُسحب منه الونق
-// نشيل الرول. صامتة الفشل بالكامل.
-async function discordSyncWing(discordId, wingId, granted) {
-  const cfg = await loadDiscordConfig();
-  if (!cfg.enabled || !cfg.guildId || !discordId) return;
-  const roleId = (cfg.wingRoleMap || {})[wingId];
-  if (!roleId) return;
-  await discordApi(`guilds/${cfg.guildId}/members/${discordId}/roles/${roleId}`, granted ? "PUT" : "DELETE");
-}
-// خانة "اليونت/Squad" بجدول جوجل شيتس ← رول ديسكورد مطابق (عبر discord-config.wingRoleMap، نفس جدول
-// "الونقات↔رول الديسكورد" بصفحة إعدادات الديسكورد بالأدمن). يدعم أسماء الأقسام الشائعة بالجدول المرجعي
-// (S.W.A.T / Gang Unit / Above Squad / I.A / F.T.O) — لإضافة قسم جديد لاحقاً يكفي تعديل SHEET_SQUAD_IDS
-// وربط اسمه هنا، ثم ضبط آيدي الرول المطابق له بصفحة إعدادات الديسكورد. القيمة "N/A" أو الفارغة = يشيل
-// العضو من كل الأقسام. صامتة الفشل بالكامل — ما توقف أي تحديث ثاني بالويبهوك لو صارت مشكلة بالديسكورد.
-const SHEET_SQUAD_IDS = ["swat", "gang", "detective", "ia", "fto", "abovesquad"];
-function sheetSquadToWingId(label) {
-  const v = lc(norm(label)).replace(/[.\s_-]+/g, "");
-  if (!v || v === "na" || v === "n a") return "";
-  const map = {
-    swat: "swat", "s w a t": "swat",
-    gangunit: "gang", gang: "gang",
-    detective: "detective", investigations: "detective",
-    ia: "ia", internalaffairs: "ia",
-    fto: "fto", fieldtrainingofficer: "fto",
-    abovesquad: "abovesquad", above: "abovesquad",
-  };
-  return map[v] || "";
-}
-async function syncSheetSquadToDiscord(squadLabel, discordId) {
-  if (!discordId || !/^\d{5,25}$/.test(discordId)) return;
-  const targetId = sheetSquadToWingId(squadLabel);
-  for (const id of SHEET_SQUAD_IDS) await discordSyncWing(discordId, id, id === targetId);
-}
-// يتذكّر آخر آيدي ديسكورد شفناه بعمود الجدول لكل شارة — فقط عشان نعرف متى "أول مرة" ينربط آيدي جديد
-// (أو يتغيّر لآيدي مختلف) حتى نرسل رسالة تأكيد الربط مرة وحدة، مو مع كل تعديل بسيط بنفس الصف.
-const sheetDiscordLinkStore = () => getStore({ name: "lspd-sheet-discord-link", consistency: "strong" });
-async function notifySheetDiscordLink(badge, name, discordId) {
-  if (!discordId || !/^\d{5,25}$/.test(discordId)) return;
-  const key = badge || lc(name);
-  if (!key) return;
-  const store = sheetDiscordLinkStore();
-  const prev = await store.get(key, { type: "text" }).catch(() => null);
-  if (prev === discordId) return; // نفس الآيدي اللي سبق وبلّغنا عنه — ما نكرر الرسالة
-  await store.set(key, discordId);
-  const who = name ? `\nالاسم: **${name}**` : "";
-  await discordDM(discordId, `✅ تم ربط آيدي الديسكورد مع ملفك بموقع LSPD بنجاح.${who}\nراح تستلم إشعارات الموقع (ترقية/ستريك/يونت...) على هذا الحساب من الحين.`);
-}
-async function discordSyncRoleAndNick(discordId, fromRank, toRank, name, unitName) {
-  const cfg = await loadDiscordConfig();
-  if (!cfg.enabled || !cfg.guildId || !discordId) return;
-  const fromRole = cfg.roleMap[norm(fromRank)], toRole = cfg.roleMap[norm(toRank)];
-  if (fromRole && fromRole !== toRole) await discordApi(`guilds/${cfg.guildId}/members/${discordId}/roles/${fromRole}`, "DELETE");
-  if (toRole) await discordApi(`guilds/${cfg.guildId}/members/${discordId}/roles/${toRole}`, "PUT");
-  if (name) await discordApi(`guilds/${cfg.guildId}/members/${discordId}`, "PATCH", { nick: discordNickFor(unitName, name) });
-}
-
-// نفس تسميات أقسام الحسابات (مكرّرة محلياً هنا لأنها معرّفة أصلاً بنطاق دالة أخرى) — تُستخدم فقط كـ"منصب"
-// يظهر بجانب منشن اللي سوى الترقية بإعلان الديسكورد، إذا ما كانت عنده رتبة مسجّلة بحسابه.
-const DISCORD_ROLE_LABELS = { chief: "رئيس الشرطة", affairs: "الشؤون", academy: "الأكاديمية", units: "الفرق الخاصة", justice: "وزارة العدل", detective: "Detective", custom: "صلاحيات مخصّصة" };
-
-// إعلان الترقية داخل روم مخصّص بالديسكورد يحدّده الأدمن (discord-config.promoteChannelId) — يمنشن اللي رقّى
-// (مع منصبه/رتبته إن وجدت) واللي تّرقى (منشن إذا حسابه مربوط، وإلا اسمه نص فقط). صامت الفشل بالكامل.
-async function discordAnnouncePromotion({ actorAcc, actorName, fromRank, toRank, promotedName, promotedDiscordId }) {
-  const cfg = await loadDiscordConfig();
-  if (!cfg.enabled || !cfg.promoteChannelId) return;
-  const byPart = actorAcc && actorAcc.discordId ? `<@${actorAcc.discordId}>` : `**${actorName}**`;
-  const title = actorAcc ? norm(actorAcc.rank) || DISCORD_ROLE_LABELS[actorAcc.role] || "" : "";
-  const byTitle = title ? ` (${title})` : "";
-  const toPart = promotedDiscordId ? `<@${promotedDiscordId}>` : `**${promotedName}**`;
-  const content = `📋 **ترقية جديدة**\n${byPart}${byTitle} رقّى ${toPart} من **${fromRank}** إلى **${toRank}** 🎖️`;
-  await discordApi(`channels/${cfg.promoteChannelId}/messages`, "POST", { content });
-}
-
-// إعلان ستريك جديد داخل روم مخصّص بالديسكورد (discord-config.strikeChannelId) — يمنشن اللي أصدره واللي انستريك
-// (منشن إذا حسابه مربوط، وإلا اسمه نص فقط)، مع بند الستريك وسببه. صامت الفشل بالكامل.
-async function discordAnnounceStrike({ actorAcc, actorName, soldierName, soldierDiscordId, codes, reason }) {
-  const cfg = await loadDiscordConfig();
-  if (!cfg.enabled || !cfg.strikeChannelId) return;
-  const byPart = actorAcc && actorAcc.discordId ? `<@${actorAcc.discordId}>` : `**${actorName}**`;
-  const title = actorAcc ? norm(actorAcc.rank) || DISCORD_ROLE_LABELS[actorAcc.role] || "" : "";
-  const byTitle = title ? ` (${title})` : "";
-  const toPart = soldierDiscordId ? `<@${soldierDiscordId}>` : `**${soldierName}**`;
-  const codesTxt = (codes || []).join("، ");
-  const content = `⚠️ **ستريك جديد**\n${byPart}${byTitle} سجّل ستريك على ${toPart}\nالبند: **${codesTxt}**\nالسبب: ${reason}`;
-  await discordApi(`channels/${cfg.strikeChannelId}/messages`, "POST", { content });
-}
-
-// إعلان فصل داخل روم مخصّص بالديسكورد (discord-config.fireChannelId) — يمنشن اللي سوى الفصل واللي انفصل
-// (منشن إذا حسابه مربوط، وإلا اسمه نص فقط)، مع السبب. صامت الفشل بالكامل.
-async function discordAnnounceFire({ actorAcc, actorName, memberName, memberDiscordId, reason }) {
-  const cfg = await loadDiscordConfig();
-  if (!cfg.enabled || !cfg.fireChannelId) return;
-  const byPart = actorAcc && actorAcc.discordId ? `<@${actorAcc.discordId}>` : `**${actorName}**`;
-  const title = actorAcc ? norm(actorAcc.rank) || DISCORD_ROLE_LABELS[actorAcc.role] || "" : "";
-  const byTitle = title ? ` (${title})` : "";
-  const toPart = memberDiscordId ? `<@${memberDiscordId}>` : `**${memberName}**`;
-  const content = `🚫 **قرار فصل**\n${byPart}${byTitle} فصل ${toPart}\nالسبب: ${reason}`;
-  await discordApi(`channels/${cfg.fireChannelId}/messages`, "POST", { content });
-}
-
-// رسالة خاصة (DM) للشخص نفسه بحسابه بالديسكورد — تُستخدم لإشعاره شخصياً بأي أمر يخصّه (ترقية/ستريك/إلخ)
-// بالإضافة إلى إعلان الروم العام. صامتة الفشل بالكامل (لا تتطلب روم مُعيّن، فقط تفعيل الربط + ربط الحساب).
-async function discordDM(discordId, content) {
-  if (!discordId || !content) return;
-  const cfg = await loadDiscordConfig();
-  if (!cfg.enabled) return;
-  const dm = await discordApi(`users/@me/channels`, "POST", { recipient_id: discordId });
-  if (dm && dm.id) await discordApi(`channels/${dm.id}/messages`, "POST", { content });
-}
 
 // ===================== تكامل Google Sheets (مزامنة ثنائية مع جدول خارجي بـ Google Sheets) =====================
 // الفكرة: يوجد جدول خارجي بجوجل (يديره الأدمن بخبرة قليلة بالتقنية) يحتوي أسماء الأفراد. نربطه بجدول الأفراد
@@ -4058,7 +3595,7 @@ async function discordDM(discordId, content) {
 //  2) الجدول → الموقع: سكربت صغير (Google Apps Script) مثبّت داخل الجدول نفسه يرسل أي تعديل (onEdit) إلى
 //     رابط webhook هنا بالموقع، فيحدّث اسم العضو المطابق بالشارة أو يضيف عضواً جديداً بجدول رتبته بالموقع.
 // ملاحظة مهمة: لا نغيّر "الرتبة" من هذا المسار على عضو موجود مسبقاً (تغيير الرتبة له منطق ترقية كامل
-// بالموقع — شارة جديدة + سجل ترقيات + مزامنة ديسكورد) — فقط الاسم يتزامن على عضو موجود، تجنباً لأي تعارض.
+// بالموقع — شارة جديدة + سجل ترقيات) — فقط الاسم يتزامن على عضو موجود، تجنباً لأي تعارض.
 // الإعدادات (GOOGLE_SA_EMAIL / GOOGLE_SA_KEY / GOOGLE_SHEET_ID / GOOGLE_SHEET_TAB / SHEET_SYNC_SECRET) تُحفظ
 // بـ wrangler.jsonc (vars) بنفس أسلوب باقي إعدادات المشروع (مثل ADMIN_PASSWORD) حتى لا تُمسح عند كل نشر.
 // كل الدوال هنا لا ترمي استثناء أبداً — فشل جوجل (توكن منتهي/صلاحية ناقصة/انقطاع شبكة) ما يكسر أي إجراء
@@ -4119,7 +3656,7 @@ async function sheetReadAll() {
 // تخطيط أعمدة الجدول الحالي (نفس تصميم العميل، لا نغيّره): A فارغ | B=Badge | C=Name | D=Rank |
 // E=Insignia(صورة) | F=Section | G=Responsibility | H=Points | I=Vacations | J=Squad's | K=Citizen ID |
 // L=Discord Name | M=Copy User ID (منشن ديسكورد بصيغة <@ID> أو رقم خام).
-// يحدّث/يضيف سطر بالجدول الخارجي. row: { badge, name, rank, section, discord, discordId } — أي حقل غير معرَّف (undefined) لا يُلمس.
+// يحدّث/يضيف سطر بالجدول الخارجي. row: { badge, name, rank, section, discord } — أي حقل غير معرَّف (undefined) لا يُلمس.
 async function sheetSyncPush(row) {
   try {
     const cfg = sheetCfg();
@@ -4139,14 +3676,13 @@ async function sheetSyncPush(row) {
       if (row.rank !== undefined) next[3] = row.rank;
       if (row.section !== undefined) next[5] = row.section;
       if (row.discord !== undefined) next[11] = row.discord;
-      if (row.discordId !== undefined) next[12] = row.discordId ? `<@${row.discordId}>` : "";
       const changed = next.some((v, i) => norm(v) !== norm(existing[i] || ""));
       if (!changed) return; // يمنع حلقة لا منتهية مع سكربت الجدول (onEdit يرد علينا بنفس القيم)
       const n = rowIdx + 1;
       await sheetsApi(`${cfg.sheetId}/values/${encodeURIComponent(cfg.tab)}!A${n}:M${n}?valueInputOption=RAW`, "PUT", { values: [next] });
     } else {
       const next = new Array(13).fill("");
-      next[1] = row.badge || ""; next[2] = row.name || ""; next[3] = row.rank || ""; next[5] = row.section || ""; next[11] = row.discord || ""; next[12] = row.discordId ? `<@${row.discordId}>` : "";
+      next[1] = row.badge || ""; next[2] = row.name || ""; next[3] = row.rank || ""; next[5] = row.section || ""; next[11] = row.discord || "";
       await sheetsApi(`${cfg.sheetId}/values/${encodeURIComponent(cfg.tab)}!A1:M1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, "POST", { values: [next] });
     }
   } catch (e) { console.error("sheetSyncPush error", e); }
@@ -4174,13 +3710,6 @@ async function handleSheetWebhook(req) {
   const badge = norm(body.badge).slice(0, 20), name = norm(body.name).slice(0, 80);
   const rank = norm(body.rank).slice(0, 40);
   if (!name && !badge) return json({ ok: true, skipped: "empty_row" });
-  // مزامنة "اليونت/Squad" من عمود الجدول مباشرة إلى رول الديسكورد (عبر البوت) — مستقلة تماماً عن تحديث
-  // جدول الأفراد بالأسفل، وصامتة الفشل بالكامل (ما توقف حفظ الاسم/الرتبة لو صارت مشكلة بالديسكورد).
-  const sheetDiscordId = norm(body.discordId);
-  syncSheetSquadToDiscord(norm(body.unit || body.squad), sheetDiscordId).catch(() => {});
-  // أول مرة تتعبّى خانة "آيدي الديسكورد" بالجدول لهذا الشخص (أو تتغيّر لآيدي مختلف) — يرسله البوت رسالة
-  // خاصة تأكيد بإنه الربط صار، حتى الشخص (والأدمن) يتأكدون إن الموقع "شاف" الربط فعلاً. صامتة الفشل بالكامل.
-  notifySheetDiscordLink(badge, name, sheetDiscordId).catch(() => {});
   const rec = await loadContentRecord(req);
   if (!rec) return json({ error: "no_content" }, 503);
   const content = rec.content;
@@ -4228,18 +3757,6 @@ async function handleSheetWebhook(req) {
     await site().setJSON("content", { version, updatedAt: new Date().toISOString(), content });
   }
   return json({ ok: true, changed });
-}
-
-function routeDiscord(req, path) {
-  const m = req.method;
-  if (path === "discord/config" && (m === "GET" || m === "PUT")) return handleDiscordConfig(req);
-  if (path === "discord/sync-positions" && m === "POST") return handleDiscordSyncPositions(req);
-  if (path === "discord/oauth-url" && m === "GET") return handleDiscordOAuthUrl(req);
-  if (path === "discord/oauth-url-signup" && m === "GET") return handleDiscordOAuthUrlSignup(req);
-  if (path === "discord/identify" && m === "POST") return handleDiscordIdentify(req);
-  if (path === "discord/link" && m === "POST") return handleDiscordLink(req);
-  if (path === "discord/unlink" && m === "POST") return handleDiscordUnlink(req);
-  return null;
 }
 
 function routeExtra(req, path) {
@@ -4338,15 +3855,11 @@ export async function handle(req) {
     if (path === "promotions" || path.startsWith("promotions")) return await routePromotions(req, path);
     { const r = routeTraining(req, path); if (r) return await r; }
     { const r = routeRequests(req, path); if (r) return await r; }
-    if (path === "discord" || path.startsWith("discord/")) { const r = routeDiscord(req, path); if (r) return await r; }
     if (path === "me" && m === "GET") {
       const perms = await permsOf(req);
       if (!perms) return json({ ok: false }, 401);
       const acc = await accountOf(req);
-      // إجبار ربط الديسكورد يطبّق على الحسابات العادية (العساكر) فقط — مو على الأدمن الكامل (site)، حتى ما
-      // ينقفل عليه الموقع هو نفسه لو صار أي خلل بربط حسابه بالديسكورد (وهو أصلاً يقدر يدير كل شيء بدونه).
-      const discordRequired = acc && !perms.has("site") ? (await loadDiscordConfig()).enabled : false;
-      return json({ ok: true, role: perms.has("site") ? "admin" : "staff", perms: [...perms], who: acc ? acc.display : "", title: acc && acc.role === "chief" ? "chief" : "", acct: !!acc, wings: wingRoles(acc, perms), wingHead: await wingHeadOf(acc), trainer: !!(acc && acc.trainer), discordUsername: acc ? acc.discordUsername || "" : "", discordLinked: acc ? !!acc.discordId : false, discordRequired });
+      return json({ ok: true, role: perms.has("site") ? "admin" : "staff", perms: [...perms], who: acc ? acc.display : "", title: acc && acc.role === "chief" ? "chief" : "", acct: !!acc, wings: wingRoles(acc, perms), wingHead: await wingHeadOf(acc), trainer: !!(acc && acc.trainer) });
     }
     if (path === "apply" || path.startsWith("apply/")) {
       const r = routeApply(req, path);
