@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>LSPD | Los Santos Police Department</title>
+  <meta name="description" content="الصفحة الرسمية لقسم شرطة لوس سانتوس LSPD — القوانين والأنظمة والرتب والأكواد.">
+  <meta name="theme-color" content="#04060f">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 4 56 14v18c0 15-10 25-24 28C18 57 8 47 8 32V14z' fill='%230b1a3a' stroke='%23e0b24a' stroke-width='4'/%3E%3Cpath d='m32 20 4 9h10l-8 6 3 10-9-6-9 6 3-10-8-6h10z' fill='%23e0b24a'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Tajawal:wght@400;500;700;800&family=Oswald:wght@500;600;700&family=Cinzel:wght@500;600;700&family=Reem+Kufi:wght@500;600;700&family=Aref+Ruqaa:wght@400;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="scrim" id="scrim"></div>
+  <div class="app">
+    <aside class="side" id="side">
+      <a class="brand" href="#/home" id="brand"></a>
+      <nav class="nav" id="nav" aria-label="الأقسام"></nav>
+    </aside>
+    <div class="content">
+      <div class="ticker" aria-hidden="true"><div class="ticker-track" id="ticker"></div></div>
+      <header class="top">
+        <div class="top-in">
+          <button class="burger" id="burger" type="button" aria-label="فتح القائمة">☰</button>
+          <h1 class="ptitle" id="pageTitle"></h1>
+          <div class="top-right">
+            <span class="clock" id="clock" dir="ltr">00:00:00</span>
+            <button class="btn-admin" id="btnAdmin" type="button"></button>
+          </div>
+        </div>
+      </header>
+      <main class="wrap" id="main"></main>
+      <footer class="foot" id="foot"></footer>
+    </div>
+  </div>
+
+  <div id="adminbar" class="adminbar" hidden></div>
+  <div id="modal" class="modal" hidden></div>
+  <div id="toast" class="toast" hidden></div>
+  <noscript><p style="padding:24px;text-align:center">يتطلب هذا الموقع تفعيل JavaScript.</p></noscript>
+
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js" defer></script>
+  <script src="/app.js" defer></script>
+</body>
+</html>
