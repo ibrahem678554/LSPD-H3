@@ -12,9 +12,6 @@
   "observability": { "enabled": true },
   "vars": {
     "SCRYPT_N": "2048",
-    "ADMIN_PASSWORD": "L212L212",
-    "DISCORD_CLIENT_ID": "1571796401334132816",
-    "DISCORD_REDIRECT_URI": "https://lspd-new-1.dsaz8324.workers.dev/",
     "GOOGLE_SHEET_ID": "1r8tYwFw2u9--iRimznUAnYd7bugJFZsLB6hvUczrgGE",
     "GOOGLE_SHEET_TAB": "Sheriff Department"
   }
